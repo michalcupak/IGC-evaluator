@@ -1,0 +1,58 @@
+{
+  "schema_version": 1,
+  "status": "specification_reference_not_implemented",
+  "profile_id": "sc3-2025-diamond-distance-3tp-pressure",
+  "claim_type": "diamond_distance",
+  "course_type": "3tp_distance",
+  "supported_reference_variant": "two declared turnpoints; declared start and finish lines",
+  "baseline": "fixtures/expected-559vfap1.json",
+  "igc_sha256": "6490360c2cf414f19e5d062b1baef67831c5436d4a3d05eb318ae115d7904ad4",
+  "source_documents": [
+    "SC3-2025",
+    "SC3B-AL15",
+    "SC3C-2024a"
+  ],
+  "source_registry": "references/rules/registry.json",
+  "rule_bindings": {
+    "claim": "SC3 2.2.3b",
+    "course_type_and_order": "SC3 1.4.2f",
+    "distance_model": "SC3 1.3.7",
+    "cylinder_deduction": "SC3 1.3.6",
+    "height_interpolation": "SC3 2.4.3b",
+    "height_loss": "SC3 2.4.4",
+    "calibration_period": "SC3 2.4.6b"
+  },
+  "inputs": {
+    "course_distance_m": 512080.76994397026,
+    "cylinder_only_count": 2,
+    "height_loss_m": 459.5639988841601,
+    "manual_release_reference_utc": "08:59:18",
+    "selected_route_order": [
+      "start",
+      "turnpoint_1",
+      "turnpoint_2",
+      "finish"
+    ]
+  },
+  "expected": {
+    "zone_deduction_m": 2000,
+    "height_loss_deduction_m": 0,
+    "official_distance_m": 510080.76994397026,
+    "distance_threshold_m": 500000,
+    "numerical_distance_condition_met": true
+  },
+  "evidence_status": {
+    "original_bytes_sha256": "verified",
+    "automatic_release_classification": "not_proven_by_reference_selection",
+    "g_signature_validation": "not_performed",
+    "recorder_approval_for_claim": "not_verified",
+    "latest_calibration_and_certificate_status": "not_fully_verified",
+    "formal_declaration_and_oo_controls": "not_fully_verified",
+    "formal_acceptance": "not_determined"
+  },
+  "notes": [
+    "Geometric proof and reference selections come from the separate baseline; the rule review does not certify the flight.",
+    "The two original Excel workbooks and the original numerical baseline remain unchanged.",
+    "Use the actual loaded rules profile and re-check freshness when performing a new evaluation."
+  ]
+}

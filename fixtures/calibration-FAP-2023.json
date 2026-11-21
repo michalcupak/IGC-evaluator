@@ -1,0 +1,81 @@
+{
+  "source": "references/flight/calibration-FAP-2023.pdf",
+  "source_page": 1,
+  "method": "manual transcription from rendered scan, visually verified",
+  "manufacturer": "LXNAV",
+  "model": "LX9050PF",
+  "date": "2023-02-17",
+  "igc_device_id": "FAP",
+  "serial": "19825",
+  "unit": "m",
+  "rows": [
+    {
+      "indicated": 0,
+      "etalon": 0,
+      "correction": 0
+    },
+    {
+      "indicated": 496,
+      "etalon": 500,
+      "correction": 4
+    },
+    {
+      "indicated": 998,
+      "etalon": 1000,
+      "correction": 2
+    },
+    {
+      "indicated": 1495,
+      "etalon": 1500,
+      "correction": 5
+    },
+    {
+      "indicated": 1997,
+      "etalon": 2000,
+      "correction": 3
+    },
+    {
+      "indicated": 2994,
+      "etalon": 3000,
+      "correction": 6
+    },
+    {
+      "indicated": 3995,
+      "etalon": 4000,
+      "correction": 5
+    },
+    {
+      "indicated": 4993,
+      "etalon": 5000,
+      "correction": 7
+    },
+    {
+      "indicated": 5995,
+      "etalon": 6000,
+      "correction": 5
+    },
+    {
+      "indicated": 6984,
+      "etalon": 7000,
+      "correction": 16
+    },
+    {
+      "indicated": 7988,
+      "etalon": 8000,
+      "correction": 12
+    },
+    {
+      "indicated": 8986,
+      "etalon": 9000,
+      "correction": 14
+    }
+  ],
+  "proposed_interpolation": "piecewise linear mapping from indicated pressure altitude to etalon altitude; no extrapolation outside 0..8986 m without explicit policy",
+  "pdf_interpolation_instruction": null,
+  "pdf_valid_until": null,
+  "note": "Graph x-axis 07:26..07:42 is calibration bench test time, not flight event times. No selectable text present. Correction is added, not subtracted.",
+  "schema_version": 1,
+  "source_sha256": "0c5981aca5af72b8e65dacad9d112a66d2622219d78ccd38504cf121a9e053be",
+  "interpolation": "piecewise linear indicated-to-etalon mapping",
+  "outside_range_policy": "unsupported without explicit policy; do not silently extrapolate"
+}

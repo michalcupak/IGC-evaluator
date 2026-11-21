@@ -1,0 +1,125 @@
+{
+  "schema_version": 1,
+  "purpose": "Verified development baseline; numerical evidence and reference selections, not a formally certified flight result.",
+  "units": {"time": "UTC", "height": "metres pressure QNE", "distance": "kilometres WGS84", "coordinates": "decimal degrees north/east positive"},
+  "sources": {
+    "igc": "references/flight/559vfap1.igc",
+    "igc_sha256": "6490360c2cf414f19e5d062b1baef67831c5436d4a3d05eb318ae115d7904ad4",
+    "calibration": "references/flight/calibration-FAP-2023.pdf",
+    "reference_workbook": "references/excel/reference-PROKOP-500km-v4-1.xlsx",
+    "output_template": "references/excel/template-v4-3.xlsx",
+    "distance_reference": "references/distance/FAI_Distance_Calculator_v1.0.html"
+  },
+  "comparison_tolerances": {
+    "raw_fix_times_and_integer_heights": "exact",
+    "calibration_height_m": 0.000001,
+    "geodesic_distance_km": 0.00001,
+    "interpolated_time_seconds": 0.05,
+    "interpolated_height_m": 0.1,
+    "note": "Interpolation tolerances are implementation comparisons, not claims of measurement accuracy. Record counts and hashes must match exactly."
+  },
+  "parser": {
+    "flight_date": "2025-05-09",
+    "manufacturer": "LXNAV",
+    "recorder_type": "LX9050PF",
+    "device_id": "FAP",
+    "firmware": "9.51",
+    "glider_id": "OK-7320",
+    "all_line_count": 25488,
+    "b_fix_count": 23366,
+    "valid_a_fix_count": 23366,
+    "invalid_v_fix_count": 0,
+    "first_fix": "08:53:53",
+    "last_fix": "15:23:52",
+    "interval_counts_seconds": {"1": 23331, "2": 34},
+    "g_signature_validation": "not_performed"
+  },
+  "declared_route": [
+    {"role": "start", "name": "LKCM BARAKY", "lat": 49.240833333333335, "lon": 16.560833333333335},
+    {"role": "turnpoint_1", "name": "VELKE PORICI", "lat": 50.46778333333334, "lon": 16.20555},
+    {"role": "turnpoint_2", "name": "JABLUNKOV", "lat": 49.57666666666667, "lon": 18.765},
+    {"role": "finish", "name": "MEDLANKY", "lat": 49.23695, "lon": 16.555}
+  ],
+  "reference_selections": {
+    "origin": "Times selected in the filled v4-1 workbook. Do not treat this block as ground truth for automatic takeoff/release/landing classification.",
+    "release_assumption_for_dependent_checks": "08:59:18",
+    "release_note": "Bod vypnuti urcen v miste prvni ostre zatacky a poklesu rychlosti.",
+    "events": [
+      {"event": "takeoff", "time": "08:55:59", "pressure_m": 208, "calibrated_m": 209.67741935483872, "time_cell": "Casy!C3"},
+      {"event": "release", "time": "08:59:18", "pressure_m": 831, "calibrated_m": 833.6653386454184, "time_cell": "Casy!C8"},
+      {"event": "start_representative_fix", "time": "09:04:14", "pressure_m": 1318, "calibrated_m": 1321.9315895372233, "time_cell": "Casy!C13"},
+      {"event": "turnpoint_1_first_inside_fix", "time": "10:44:40", "pressure_m": 1682, "calibrated_m": 1686.2549800796812, "time_cell": "Casy!C18"},
+      {"event": "turnpoint_2_first_inside_fix", "time": "13:42:02", "pressure_m": 1974, "calibrated_m": 1977.0916334661356, "time_cell": "Casy!C23"},
+      {"event": "finish_representative_fix", "time": "15:15:06", "pressure_m": 858, "calibrated_m": 860.5577689243028, "time_cell": "Casy!C38"},
+      {"event": "landing", "time": "15:23:13", "pressure_m": 215, "calibrated_m": 216.73387096774195, "time_cell": "Casy!C43"},
+      {"event": "low_for_gain", "time": "08:59:18", "pressure_m": 831, "calibrated_m": 833.6653386454184, "time_cell": "Casy!C48"},
+      {"event": "high_for_gain", "time": "11:39:16", "pressure_m": 2408, "calibrated_m": 2412.236710130391, "time_cell": "Casy!C53"}
+    ],
+    "unused_turnpoint_time_cells": ["Casy!C28", "Casy!C33"],
+    "tow_duration_seconds": 199,
+    "release_to_landing_seconds": 23035,
+    "height_gain_m": 1578.5713714849728,
+    "start_finish_fix_height_loss_m": 461.37382061292055,
+    "entered_route_km": 512.1,
+    "entered_corrected_route_km": 510.1
+  },
+  "independently_detected": {
+    "method": "Two implementations scanned valid IGC fixes; geographic reference was the attached calculator on WGS84. Geometries below are the explicitly configured reference scenario, pending the project's exact rule-source registry.",
+    "geometry": {"start_finish_line_total_length_m": 1000, "turnpoint_cylinder_radius_m": 500, "outside_sector_angle_degrees": 90},
+    "turnpoints": [
+      {"event": "turnpoint_1", "first_inside_fix": "10:44:40", "first_inside_distance_m": 464.64615814006163, "last_inside_fix": "10:44:53", "inside_fix_count": 14, "closest_fix": "10:44:47", "closest_distance_m": 286.5816158446088, "outside_sector_fix_count": 0, "outside_sector_segment_crossings": 0},
+      {"event": "turnpoint_2", "first_inside_fix": "13:42:02", "first_inside_distance_m": 468.861761, "last_inside_fix": "13:42:13", "inside_fix_count": 12, "closest_fix": "13:42:08", "closest_distance_m": 340.97883196905343, "outside_sector_fix_count": 0, "outside_sector_segment_crossings": 0}
+    ],
+    "start_crossing_after_reference_release": {
+      "before_fix": "09:04:14", "before_igc_line": 879, "after_fix": "09:04:15", "after_igc_line": 881,
+      "fraction": 0.33978752311281424, "seconds_since_utc_midnight": 32654.339787523113,
+      "time_approx": "09:04:14.339788", "pressure_m": 1317.3204249537744, "calibrated_m": 1321.2479124283445,
+      "direction": "forward", "cross_track_m": 130.5466870710991
+    },
+    "first_finish_crossing_after_both_turnpoints": {
+      "before_fix": "15:15:05", "before_igc_line": 24908, "after_fix": "15:15:06", "after_igc_line": 24909,
+      "fraction": 0.4346754008194688, "seconds_since_utc_midnight": 54905.43467540082,
+      "time_approx": "15:15:05.434675", "pressure_m": 859.1306491983611, "calibrated_m": 861.6839135441844,
+      "direction": "forward", "cross_track_m": -137.43040640821602
+    },
+    "other_crossings_to_classify": [
+      {"event": "start", "time_approx": "08:58:20.862506", "reason_not_selected": "before confirmed reference release"},
+      {"event": "finish", "time_approx": "09:09:34.187941", "reason_not_selected": "before both declared turnpoints"},
+      {"event": "finish", "time_approx": "15:23:00.275809", "reason_not_selected": "later crossing; reference scenario uses first eligible finish"}
+    ],
+    "maximum_pressure_height": {"pressure_m": 2408, "calibrated_m": 2412.236710130391, "all_equal_fix_times": ["11:39:16", "11:39:17", "11:39:18"], "tie_policy_for_example": "earliest fix"},
+    "maximum_gain_after_reference_release": {"low_time": "08:59:18", "high_time": "11:39:16", "calibrated_gain_m": 1578.5713714849728},
+    "farthest_fix": {
+      "time": "13:42:10", "igc_line": 19116, "lat": 49.574133333333336, "lon": 18.761633333333332,
+      "pressure_m": 1978, "calibrated_m": 1981.0756972111553,
+      "from_reference_release_km": 162.92700834691466,
+      "from_declared_start_km": 163.95727383660927
+    }
+  },
+  "declared_distances": {
+    "model": "WGS84",
+    "leg_distances_km": [138.83958456850817, 208.46926039663805, 164.77192497882402],
+    "sum_km": 512.0807699439703,
+    "alternative_fai_sphere_sum_km_not_expected_for_this_workbook": 511.03880081241016
+  },
+  "conditional_scoring_scenario": {
+    "status": "numerical reconstruction; not certification or signature validation",
+    "conditions": ["Both declared turnpoints are credited only by their 500 m cylinders", "The selected rules prescribe 1 km deduction for each such turnpoint", "The applicable height-loss policy yields no additional distance penalty for this case"],
+    "zone_deduction_km": 2,
+    "height_loss_deduction_km": 0,
+    "result_km": 510.0807699439703,
+    "interpolated_line_height_loss_m": 459.5639988841601
+  },
+  "calibration": {
+    "recorder_id": "FAP", "date": "2023-02-17", "method": "piecewise linear indicated-to-etalon mapping",
+    "pairs_indicated_etalon_m": [[0,0],[496,500],[998,1000],[1495,1500],[1997,2000],[2994,3000],[3995,4000],[4993,5000],[5995,6000],[6984,7000],[7988,8000],[8986,9000]],
+    "outside_range_policy": "unsupported without explicit policy; do not silently extrapolate",
+    "example_inputs_outputs_m": [[831,833.6653386454184],[1318,1321.9315895372233],[1682,1686.2549800796812],[1974,1977.0916334661356],[858,860.5577689243028],[2408,2412.236710130391]],
+    "template_subset": {"pair_indexes_zero_based": [0,1,2,3,4,5,6,7,8,9], "reason": "The template has ten rows; these cover every relevant height of this flight. Keep all twelve pairs in the application."}
+  },
+  "metadata_candidates_not_ground_truth": [
+    {"event": "release", "time": "08:59:02", "source": "LLXV::SOARINGBEGIN", "pressure_m": 753, "calibrated_m": 755.9760956175298, "needs_confirmation": true},
+    {"event": "takeoff", "time": "08:55:58", "source": "LLXV::TKOFFLAND", "needs_confirmation": true},
+    {"event": "landing", "time": "15:23:53", "source": "LLXV::TKOFFLAND", "needs_confirmation": true, "note": "There is no B fix at this time; the last B fix is 15:23:52."}
+  ]
+}

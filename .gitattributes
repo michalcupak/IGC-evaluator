@@ -1,0 +1,4 @@
+*.igc -text
+*.IGC -text
+*.pdf -text
+*.xlsx -text

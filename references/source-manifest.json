@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "purpose": "Immutable user-provided reference files; renamed paths retain identical bytes.",
+  "files": [
+    {
+      "original_filename": "559vfap1.igc",
+      "path": "references/flight/559vfap1.igc",
+      "role": "Original flight recording; never modify",
+      "size_bytes": 1739752,
+      "sha256": "6490360c2cf414f19e5d062b1baef67831c5436d4a3d05eb318ae115d7904ad4"
+    },
+    {
+      "original_filename": "kalibracni_krivka_FAP_2023.pdf",
+      "path": "references/flight/calibration-FAP-2023.pdf",
+      "role": "Original calibration scan",
+      "size_bytes": 144942,
+      "sha256": "0c5981aca5af72b8e65dacad9d112a66d2622219d78ccd38504cf121a9e053be"
+    },
+    {
+      "original_filename": "Vyhodnocovacia tabulka v4-3.xlsx",
+      "path": "references/excel/template-v4-3.xlsx",
+      "role": "Blank export template v4-3",
+      "size_bytes": 657753,
+      "sha256": "468aa43387907accafe3a3b16d633b162dd5cf90de27afcbf061d77e4d30e0cf"
+    },
+    {
+      "original_filename": "Vyhodnocovacia tabulka v4-1 - PROKOP Vit - 500km.xlsx",
+      "path": "references/excel/reference-PROKOP-500km-v4-1.xlsx",
+      "role": "Filled reference workbook v4-1",
+      "size_bytes": 1625176,
+      "sha256": "fb7c7f591b84e3e9d3b17ba196e11bf5b6ce5d15c5657ac75651f41c5adeda91"
+    },
+    {
+      "original_filename": "FAI_Distance_Calculator_v1.0.html",
+      "path": "references/distance/FAI_Distance_Calculator_v1.0.html",
+      "role": "Original distance calculator reference",
+      "size_bytes": 21110,
+      "sha256": "479a428a65d73b73762d98bed081e78ed4fa4893a8a553f937cd53d25ade2156"
+    }
+  ]
+}

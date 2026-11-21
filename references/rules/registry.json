@@ -1,0 +1,72 @@
+{
+  "schema_version": 1,
+  "rules_selection_policy": "latest_at_evaluation",
+  "review_date": "2026-11-21",
+  "review_scope": "Specification review for Diamond Distance / 3TP Distance reference scenario; not implemented software or formal claim acceptance.",
+  "pdf_delivery": "User copies the three supplied original PDFs into the project paths below. These PDFs are intentionally not included in the ZIP.",
+  "freshness": {
+    "user_described_as_current": true,
+    "official_same_named_copies_and_cover_metadata_checked": true,
+    "per_evaluation_latest_version_check_required": true,
+    "automated_currentness_verification": "not_implemented"
+  },
+  "documents": [
+    {
+      "id": "SC3-2025",
+      "title": "FAI Sporting Code Section 3 – Gliding",
+      "path": "references/rules/sc3_2025.pdf",
+      "edition": "2025 Edition",
+      "document_date": null,
+      "effective_from": "2025-10-01",
+      "role": "normative",
+      "language": "en",
+      "sha256": "4a234d39448af25c527ef7e9f26ac208b886eac8ab6c11240216254264e70894",
+      "page_count": 21,
+      "source": "user_provided_pdf",
+      "review_status": "reviewed_for_initial_profile",
+      "included_in_zip": false,
+      "official_copy_url": "https://www.fai.org/sites/default/files/sc3_2025.pdf",
+      "note": null
+    },
+    {
+      "id": "SC3B-AL15",
+      "title": "Annex B – Requirements for Equipment Used in the Validation of Flight Performances",
+      "path": "references/rules/250102_sc3b_to_amendment_list_15.pdf",
+      "edition": "Edition 3 with amendments 1–15",
+      "document_date": "2025-03-31",
+      "effective_from": null,
+      "role": "normative",
+      "language": "en",
+      "sha256": "b105427df970eeebade033d68d630b2143e46baebce18cda3f07c578c92a9e49",
+      "page_count": 26,
+      "source": "user_provided_pdf",
+      "review_status": "reviewed_for_initial_profile",
+      "included_in_zip": false,
+      "official_copy_url": "https://www.fai.org/sites/default/files/250102_sc3b_to_amendment_list_15.pdf",
+      "note": "Document date recorded separately from an effective-from date."
+    },
+    {
+      "id": "SC3C-2024a",
+      "title": "Annex C – Official Observer and Pilot Guide",
+      "path": "references/rules/sc3c_2024_0.pdf",
+      "edition": "Current to the 2024a Sporting Code",
+      "document_date": "2024-10-14",
+      "effective_from": null,
+      "role": "non_regulatory_guidance",
+      "language": "en",
+      "sha256": "810753eab1bd5fc12387f31f8413f588b3ab48bb0d41cb49cc9dae7f74fa3d3b",
+      "page_count": 38,
+      "source": "user_provided_pdf",
+      "review_status": "reviewed_for_initial_profile",
+      "included_in_zip": false,
+      "official_copy_url": "https://www.fai.org/sites/default/files/sc3c_2024_0.pdf",
+      "note": "Cover release date 14 October 2024; substantive page footers say November 2024. SC3 governs over guidance."
+    }
+  ],
+  "review_document": "docs/FAI_RULES_REVIEW.md",
+  "not_supplied_in_this_review": [
+    "Sporting Code General Section",
+    "Technical Specification for IGC-approved GNSS Flight Recorders",
+    "Applicable approval document for LXNAV LX9050PF"
+  ]
+}
