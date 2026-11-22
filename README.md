@@ -1,6 +1,6 @@
 # IGC Evaluator
 
-Milníky M0 a M1 poskytují audit podkladů a lokální TypeScriptové jádro s příkazovým výpisem. Výpis obsahuje identitu záznamu, počty a diagnostiku fixů, původní deklaraci, délky jejích ramen na WGS84 a výšky předem vybraných referenčních fixů. Kontrolní rozhraní, vyhledávání letových událostí, ověření pravidel a Excelový export jsou popsány v dalších milnících.
+Milníky M0 a M1 poskytují audit podkladů a lokální TypeScriptové jádro s příkazovým výpisem. Výpis obsahuje identitu záznamu, počty a diagnostiku fixů, původní deklaraci, délky jejích ramen na WGS84 a výšky předem vybraných referenčních fixů. M2 přidává prototyp zápisu do kopie Excelové šablony v4-3. Další milníky popisují vyhledávání událostí, kontrolní rozhraní, ověření pravidel a úplný export.
 
 ## Cíl
 
@@ -27,7 +27,18 @@ npm run typecheck
 npm run build
 ```
 
-`npm start` sestaví projekt a načte referenční let 559vfap1 v režimu `pressure_raw`. Volba `--mode pressure_calibrated` zapne korekci s ověřeným JSON přepisem kalibrace. Referenční časy, včetně ručně vybraného vypnutí v 08:59:18 UTC, pocházejí z vyplněného sešitu. Pro vlastní záznam použijte `npm start -- --igc "cesta/k/letu.igc"`. Po instalaci závislostí výpočet běží offline.
+`npm start` přeloží TypeScript a načte referenční let 559vfap1 v režimu `pressure_raw`. Analýza a výpis JSON fungují i bez excelové šablony. Volba `--mode pressure_calibrated` zapne korekci s ověřeným JSON přepisem kalibrace. Referenční časy, včetně ručně vybraného vypnutí v 08:59:18 UTC, pocházejí z vyplněného sešitu. Pro vlastní záznam použijte `npm start -- --igc "cesta/k/letu.igc"`. Po instalaci závislostí výpočet běží offline.
+
+## Prototyp XLSX v M2
+
+Pro referenční let vytvořte oba pracovní sešity do nových složek.
+
+```sh
+npm run export:prototype -- --mode pressure_raw --out-dir output/m2-raw
+npm run export:prototype -- --mode pressure_calibrated --out-dir output/m2-calibrated
+```
+
+Sestavení připraví šablonu a manifest do `dist/assets/`. Každý příkaz vytvoří `prototyp-v4-3.xlsx` a `export.json` s verzemi, použitým výškovým režimem a původem zapsaných výšek. [Postup kontroly v Excelu](docs/M2.md#opakování-kontroly-v-excelu)
 
 ## Obsah zadání
 
@@ -45,6 +56,7 @@ npm run build
 | `docs/EXCEL_EXPORT.md` | Šablona svázaná s vydáním aplikace, mapování a omezení exportu obou výškových režimů |
 | `docs/FIRST_TASK.md` | Úvodní zadání pro Codex |
 | `docs/M0_M1.md` | Audit podkladů, moduly, datový model a ověření M0/M1 |
+| `docs/M2.md` | Přibalená šablona, zápis do OOXML a postup kontroly v Excelu |
 | `fixtures/expected-559vfap1.json` | Ověřená očekávaná data pro ukázkový let |
 | `fixtures/rules/sc3-2025-diamond-distance-559vfap1.json` | Vazba referenčního výsledku na konkrétní ustanovení SC3 2025 |
 | `fixtures/calibration-FAP-2023.json` | Ověřený přepis kalibrační tabulky |
@@ -58,6 +70,7 @@ V `references/` jsou originály ze zdrojového manifestu a další vzorové lety
 - Testy M1 reprodukují 23 366 platných polohových fixů a délku deklarovaných ramen 512,080770 km na WGS84.
 - Pro devět referenčních výběrů souhlasí původní i kalibrované výšky. Testy interpolace pásek dostávají dvojice fixů a parametry průletu z referenčního rozboru.
 - Parser byl prověřen na sedmi původních IGC v šesti případech a na syntetických případech s půlnocí, neplatnými polohami a chybějícími údaji.
+- Uživatel potvrdil kontrolu otevření, přepočtu a náhledu tisku obou referenčních výstupů v Microsoft Excelu. [Schválení M2](docs/M2.md#schválení-m2)
 
 ## Doporučený technický směr
 

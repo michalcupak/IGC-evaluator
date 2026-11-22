@@ -370,11 +370,16 @@ export function hasUsablePosition(fix: IgcFix): boolean {
   return hasValidPosition(fix.quality, fix.coordinates) && fix.time?.elapsedSeconds != null;
 }
 
+export function readIgcLines(bytes: Uint8Array): string[] {
+  const lines = new TextDecoder("windows-1252", { ignoreBOM: true }).decode(bytes).split(/\r\n|\n|\r/);
+  if (lines.at(-1) === "") lines.pop();
+  return lines;
+}
+
 export async function importIgc(bytes: Uint8Array): Promise<ImportedIgc> {
   const originalBytes = Uint8Array.from(bytes);
   const sha256 = await sha256Hex(originalBytes);
-  const lines = new TextDecoder("windows-1252", { ignoreBOM: true }).decode(originalBytes).split(/\r\n|\n|\r/);
-  if (lines.at(-1) === "") lines.pop();
+  const lines = readIgcLines(originalBytes);
   const records = lines.map((raw, index): IgcRecord => ({ raw, lineNumber: index + 1 }));
   const diagnostics: Diagnostic[] = [];
   const headers = records.filter(({ raw }) => raw.startsWith("H"));

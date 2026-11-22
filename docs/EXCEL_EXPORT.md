@@ -6,7 +6,7 @@ Aplikace je vlastníkem vybraných událostí, geometrie, použitých pravidel a
 
 Zdrojová šablona: `references/excel/template-v4-3.xlsx`. Vyplněný vzor: `references/excel/reference-PROKOP-500km-v4-1.xlsx`. Vzor používá starší verzi a není definicí nového formátu. Výstup je vždy nový soubor. Originální IGC, kalibrační PDF a oba zdrojové sešity se nemění.
 
-Tento dokument popisuje budoucí exportní etapu. První vývojový úkol má zpracovat pouze podklady a výpočetní základ.
+Prototyp v obou režimech a postup jeho kontroly popisuje M2. Úplný export podporovaného scénáře patří do M5. [Ověření prototypu](M2.md)
 
 Po rozšíření na více nároků se každá výstupní kopie váže na konkrétní podporovaný nárok, jeho variantu, režim výšek a případnou použitou revizi kalibrace. Celý přehled výsledků patří do aplikace a uloženého hodnocení; nevkládat další řádky nebo přepisovat jiné buňky šablony kvůli jeho zobrazení. Nový typ výkonu potřebuje ověřené významové mapování, i když používá stejná zelená pole.
 
@@ -30,7 +30,7 @@ Exportér používá seznam konkrétních vstupů a identifikovanou verzi šablo
 | `Casy` | `B[r]`, `C[r]`, `D[r]` pro níže uvedené řádky | Popis události, čas UTC a volitelné místo. Čas musí odkazovat na skutečný zaznamenaný fix, který daný lookup jednoznačně najde. |
 | `Casy` | `L[r]` pro níže uvedené řádky, pouze v `pressure_raw` | Výslovná výjimka pro nekorigované výšky: číslo ze zdrojového fixu nebo interpolovaného průletu. Nepoužitou událost ponechat prázdnou, nikdy nezapisovat náhradní nulu. Podrobnosti níže. |
 | `Kalib.krivka` | `A4:C13` | Indikace při stoupání, případná indikace při klesání a odpovídající etalon. Zapisovat celé dvojice, případně trojice, nikoli pouze indikace. |
-| `Vyhodnoceni` | `K8`, `K9` | Délka trati a výsledná korigovaná vzdálenost v kilometrech. Výpočty vlastní aplikace. |
+| `Vyhodnoceni` | `K8`, `K9` | Délka trati a výsledná korigovaná vzdálenost v kilometrech. Výpočty vlastní aplikace. M2 zapisuje do `K9` pomlčku `—` pro dosud nevyhodnocenou vzdálenost, aby přímý odkaz v tiskovém souhrnu nezobrazil nulu. |
 | `Vyhodnoceni` | `C10`, `G10`, `K10` | Jméno hodnotitele podle skutečně zadaných údajů. |
 | `Údaje` | `C2`, `C3` | Kotvy sloučených buněk: aeroklub a hodnocená podmínka. Předvyplněná stříbrná podmínka ve vzoru v4-3 se musí nahradit zvoleným výkonem. |
 | `Údaje` | `F6:F18` | Osobní údaje, kluzák, loggery, datum, způsob vzletu a údaje o vleku. Doplnit jen dostupné nebo uživatelem zadané hodnoty. |
@@ -72,6 +72,8 @@ Aplikace musí odděleně uložit:
 
 V `pressure_calibrated` jsou pro přesný export úzce povoleny dvě výjimky ze zachování vzorců: zelené `Casy!L13` a `Casy!L38` lze v nové výstupní kopii nahradit číselnou kalibrovanou výškou průletu. V `pressure_raw` se do těchto buněk zapíše interpolovaná původní tlaková výška bez kalibrační korekce podle raw mapování níže. V `Casy!C13/C38` v obou režimech zůstává čas skutečného reprezentativního fixu. Přepsání, režim a oba přesné časy se zaznamenají v hodnocení a vysvětlí v `Údaje!B34`. Zkontrolovat čitelnost poznámky a výsledného listu `Plachta`.
 
+Při přesné výšce průletu 0 m zůstává v příslušné L buňce číselná nula. Zděděný detail v `Plachta` při nule zobrazí jen tlakovou výšku zaznamenaného fixu. Poznámka `Údaje!B34`, kterou přebírá `Plachta!A49`, proto u konkrétního VBT nebo KBT výslovně uvádí výšku průletu 0 m a původní tlakovou výšku použitého fixu.
+
 Tato výšková interpolace odpovídá SC3 2.4.3b. Výstup zůstává pracovním podkladem, pokud nejsou doloženy ostatní kontroly; stav neprovedené validace podpisu či dalších rozhodných kontrol musí být zřetelný také v exportu. Nezaokrouhlovat vzdálenost před testem splnění hranice 500 km.
 
 Příklad poznámky: „Časy VBT/KBT v tabulce označují zaznamenané fixy. Výšky VBT/KBT byly interpolovány pro průlety v 09:04:14,34 a 15:15:05,43 UTC. Vypnutí potvrzeno hodnotitelem.“ Text přizpůsobit skutečnému stavu potvrzení a nepřepisovat nepravdivě ostatní údaje.
@@ -85,6 +87,8 @@ Tato část o přepisu kalibračních bodů platí při zapnuté korekci (`press
 V4-3 má deset vstupních řádků a výchozí etalony `[0,500,1000,1500,2000,2500,3000,4000,5000,6000]`. Kalibrace FAP potřebuje v použitém rozsahu `[0,500,1000,1500,2000,3000,4000,5000,6000,7000]`. Automat musí zapsat i zelený sloupec C.
 
 PDF FAP obsahuje dvanáct dvojic až do etalonu 9000 m. V aplikaci uchovat všech dvanáct. Pro tento let stačí prvních deset řádků, protože všechny použité výšky leží v jejich interpolovatelném rozsahu. Export musí zaznamenat výběr podmnožiny. Pro jinou kalibraci nesmí chybějící řádky vynechat ani zjednodušit lomenou čáru bez důkazu, že zachoval všechny relevantní segmenty. Jestliže se potřebný rozsah do šablony nevejde, export této šablony označit jako nepodporovaný; samovolně nerozšiřovat nezelené vzorce.
+
+V prvním úseku odkazuje `Kalib.krivka!J4` na pevný etalon `K3` s hodnotou 0 m. Pokud první etalon potvrzené kalibrace není nulový a některý použitý fix leží pod druhým uzlem, korigovaný export v4-3 se zastaví a uvede čas tohoto fixu. Kontrola zahrnuje oba fixy každého průletu. Kalibrace zůstává použitelná pro analýzu v jádru.
 
 Prázdná indikace DOWN znamená chybějící měření, nikoli nulu. Přesně zadaná nula je platná hodnota. Mimo pokrytý kalibrační interval se bez doložené politiky neextrapoluje.
 
@@ -109,6 +113,7 @@ Toto úzké rozšíření mapování stále zapisuje pouze do zelených povolen�
 - V aktuální šabloně jsou pomocné klíče v `IGC!A1:A60961`. Počítá se počet všech řádků IGC, nejen B fixů. Delší soubor nesmí být potichu zkrácen; bez podpory jiné šablony export zastavit s konkrétním důvodem.
 - `Fixy` hledá pouze klíč `BHHMMSS` pomocí `VLOOKUP`. Vícedenní záznam nebo duplicitní čas může být nejednoznačný. Parser aplikace musí takové záznamy rozlišit; tuto šablonu nepoužít pro nejednoznačný vybraný klíč.
 - Zachovat nevyužité OB jako nevyužité; nevymýšlet čas `00:00:00`, výšku ani vzdálenost. Neplést existující chybové hodnoty pomocných buněk pro nevyužité OB s platným výsledkem.
+- Pro zvolený profil se dvěma OB zastavit export, pokud některý řádek IGC vytvoří klíč `B000000`. Zděděné vzorce v4-3 by jinak přiřadily půlnoční údaje i prázdným OB3 a OB4. Analýza a JSON zůstávají dostupné.
 - Neodstranit řádky OB3/OB4 z `Plachta` jen proto, že byly odstraněny ve starém vyplněném vzoru. Rozložení listů je mimo povolené vstupy.
 - Uchovat listy, styly, sloučení, tiskové oblasti, záhlaví, grafy, obrázky, názvy a vzorce mimo výslovné výjimky. Při výběru zapisovací knihovny ověřit zachování těchto vlastností na konkrétní šabloně.
 - Hodnoty zapisovat jako příslušné typy; textové záznamy IGC musí zůstat doslovným textem, nikoli vzorcem nebo automaticky převedeným číslem.
