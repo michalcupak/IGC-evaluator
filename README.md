@@ -1,6 +1,6 @@
-# IGC Evaluator – zadání vývoje
+# IGC Evaluator
 
-Tento balíček je připravené zadání a sada referenčních podkladů pro vývoj ve WebStormu s Codexem. Neobsahuje hotovou aplikaci ani vytvořený projekt npm.
+Milníky M0 a M1 poskytují audit podkladů a lokální TypeScriptové jádro s příkazovým výpisem. Výpis obsahuje identitu záznamu, počty a diagnostiku fixů, původní deklaraci, délky jejích ramen na WGS84 a výšky předem vybraných referenčních fixů. Kontrolní rozhraní, vyhledávání letových událostí, ověření pravidel a Excelový export jsou popsány v dalších milnících.
 
 ## Cíl
 
@@ -10,17 +10,24 @@ Korekce výšek je volitelná: nové hodnocení lze zpracovat s původní tlakov
 
 Excelová šablona je přibalená k vydané verzi aplikace. Uživatel ji nenahrává při založení ani při opakovaném hodnocení. Každý export vytvoří novou kopii čisté šablony; další verze šablony se dodává s aktualizací aplikace.
 
-První podporovaný scénář je Diamond Distance / 3TP Distance se dvěma OB, odpovídající přiloženému letu 500 km. Zadání dále zahrnuje import kalibračních PDF/JPG/PNG s kontrolou a opakovaným použitím v M4 a přehled stříbrných/zlatých podmínek, tří diamantů a vzdálenostních diplomů v M6. Každý nárok má vlastní výpočet a konkrétní důvody splnění, nesplnění či chybějícího důkazu. Jde o plán vývoje, nikoli již hotové funkce.
+První profil pro M3 je Diamond Distance / 3TP Distance se dvěma OB, podle přiloženého letu 500 km. M4 počítá s importem kalibračních PDF/JPG/PNG s kontrolou a opakovaným použitím. M6 zahrnuje přehled stříbrných a zlatých podmínek, tří diamantů a vzdálenostních diplomů s vlastním výpočtem a zdůvodněním každého nároku.
 
 Každé nové hodnocení má používat nejnovější účinnou Sekci 3 a relevantní annexy k okamžiku vyhodnocení, i pro starší let. Přesné použité verze a ověření aktuálnosti se ukládají s výsledkem. Starý vyplněný Excel zůstává referencí; rozdíly způsobené novými pravidly se vysvětlí.
 
-## Jak začít
+## Spuštění a ověření
 
-1. Rozbalte balíček a otevřete složku `igc-evaluator-starter` ve WebStormu.
-2. Založte pro ni vlastní Git repozitář. Přiložené `.gitattributes` brání normalizaci konců řádků souborů IGC při práci s Gitem.
-3. Do `references/rules/` doplňte aktuální vydání pravidel. Další dvojice IGC a vyplněného Excelu, případně kalibraci, vložte po jednotlivých letech do `references/cases/<case-id>/`. Prázdná šablona v4-3 již je v balíčku; vývoj ji začlení do distribuované aplikace. Podrobnosti jsou v `docs/RULES_SOURCES.md` a `docs/SAMPLE_CASES.md`.
-4. Otevřete Codex nad stejnou složkou. Používáte-li CLI, spusťte v jejím terminálu `codex`.
-5. Jako první zadání použijte `docs/FIRST_TASK.md`. První úkol zahrnuje průzkum podkladů a implementaci milníku M1. Kompletní aplikace je rozdělena do dalších etap.
+Příkazy spusťte v kořeni projektu s Node.js 24 nebo novějším.
+
+```sh
+npm ci
+npm start
+npm start -- --mode pressure_calibrated --calibration fixtures/calibration-FAP-2023.json
+npm test
+npm run typecheck
+npm run build
+```
+
+`npm start` sestaví projekt a načte referenční let 559vfap1 v režimu `pressure_raw`. Volba `--mode pressure_calibrated` zapne korekci s ověřeným JSON přepisem kalibrace. Referenční časy, včetně ručně vybraného vypnutí v 08:59:18 UTC, pocházejí z vyplněného sešitu. Pro vlastní záznam použijte `npm start -- --igc "cesta/k/letu.igc"`. Po instalaci závislostí výpočet běží offline.
 
 ## Obsah zadání
 
@@ -37,20 +44,20 @@ Každé nové hodnocení má používat nejnovější účinnou Sekci 3 a releva
 | `docs/SAMPLE_CASES.md` | Ukládání dalších vzorových letů a oddělení starých/nových očekávání |
 | `docs/EXCEL_EXPORT.md` | Šablona svázaná s vydáním aplikace, mapování a omezení exportu obou výškových režimů |
 | `docs/FIRST_TASK.md` | Úvodní zadání pro Codex |
+| `docs/M0_M1.md` | Audit podkladů, moduly, datový model a ověření M0/M1 |
 | `fixtures/expected-559vfap1.json` | Ověřená očekávaná data pro ukázkový let |
 | `fixtures/rules/sc3-2025-diamond-distance-559vfap1.json` | Vazba referenčního výsledku na konkrétní ustanovení SC3 2025 |
 | `fixtures/calibration-FAP-2023.json` | Ověřený přepis kalibrační tabulky |
 | `references/source-manifest.json` | Názvy, velikosti a SHA-256 přiložených originálů |
+| `references/cases/index.json` | Registr šesti případů, jejich vstupů a kontrolních součtů |
 
-V `references/` jsou nezměněné kopie pěti původních podkladů. Dodaná trojice FAI PDF byla posouzena v auditu, ale do ZIP se nepřibaluje; uživatel ji doplní ručně podle registru. Audit zadání nepotvrzuje implementaci ani úplné formální uznání letu.
+V `references/` jsou originály ze zdrojového manifestu a další vzorové lety. Audit místního projektu ověřil i dodanou trojici PDF pravidel proti registru. Další vydání a schvalovací dokumenty se doplňují podle `docs/RULES_SOURCES.md`.
 
 ## Co je již ověřeno
 
-- Parserem lze získat 23 366 platných B-záznamů ukázkového letu.
-- Nezávisle byly reprodukovány průlety OB, dvojice fixů obklopující průlety páskami, maximum výšky, nejvzdálenější bod a geodetické délky ramen.
-- Kalibrace odpovídá výpočtu ve vyplněném vzoru.
-- Vzlet, vypnutí a přistání vybrané v Excelu jsou referenční ruční volby; nepovažují se za automaticky nalezené skutečnosti.
-- Přesný interpolovaný průlet páskou a jeho reprezentativní sekundový fix jsou samostatné hodnoty. Export musí jejich rozdíl zachovat a popsat.
+- Testy M1 reprodukují 23 366 platných polohových fixů a délku deklarovaných ramen 512,080770 km na WGS84.
+- Pro devět referenčních výběrů souhlasí původní i kalibrované výšky. Testy interpolace pásek dostávají dvojice fixů a parametry průletu z referenčního rozboru.
+- Parser byl prověřen na sedmi původních IGC v šesti případech a na syntetických případech s půlnocí, neplatnými polohami a chybějícími údaji.
 
 ## Doporučený technický směr
 

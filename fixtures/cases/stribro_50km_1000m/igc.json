@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "method": "Nezávislá kontrola pevných polí po řádcích v původních bajtech IGC. Počty ani časy nepocházejí z Excelu.",
+  "recordings": [
+    {
+      "source": {
+        "path": "references/cases/stribro_50km_1000m/64bv31d1.igc",
+        "size_bytes": 734896,
+        "sha256": "86b0ee625fc6979dbdf8af3d021922c9620f57023e5cc787958f2b9b1110ff0d"
+      },
+      "flight_date": "2026-04-11",
+      "line_count": 13680,
+      "b_fix_count": 13509,
+      "valid_a_fix_count": 13509,
+      "invalid_v_fix_count": 0,
+      "first_fix": "09:54:22",
+      "last_fix": "13:43:42"
+    }
+  ]
+}

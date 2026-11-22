@@ -1,0 +1,228 @@
+{
+  "schema_version": 1,
+  "cases": [
+    {
+      "id": "diamant_300km",
+      "description": "references/cases/diamant_300km/case.md",
+      "legacy_claims": [
+        "diamond_goal"
+      ],
+      "recordings": [
+        {
+          "path": "references/cases/diamant_300km/47jvfap1.igc",
+          "size_bytes": 1851173,
+          "sha256": "9062aa145c549868881ab24ac6d66f4092049f22558bb6c264f86fbb47a8e872",
+          "device_id": "FAP",
+          "role": "legacy_workbook_source"
+        }
+      ],
+      "legacy_workbook": {
+        "path": "references/cases/diamant_300km/Vyhodnocovacia tabulka v4-1 JEDLICKA Petr.xlsx",
+        "size_bytes": 1793659,
+        "sha256": "e185b0ec37a557cbe4796047dafbb9d5662c32363a58473ebea343a88b67e891",
+        "height_correction_mode": "pressure_calibrated",
+        "rules_edition": null
+      },
+      "legacy_template": {
+        "path": "references/cases/diamant_500km/Vyhodnocovacia tabulka v4-1.xlsx",
+        "size_bytes": 648726,
+        "sha256": "110c33264b4364fbb52b01b0c6f792706e6c77454d7499bcdae40f981e7c49d8"
+      },
+      "calibration_document": {
+        "path": "references/cases/diamant_300km/kalibracni_krivka_FAP_2023.pdf",
+        "size_bytes": 144942,
+        "sha256": "0c5981aca5af72b8e65dacad9d112a66d2622219d78ccd38504cf121a9e053be",
+        "device_id": "FAP",
+        "numeric_transcription": "fixtures/calibration-FAP-2023.json"
+      },
+      "igc_facts_fixture": "fixtures/cases/diamant_300km/igc.json",
+      "rules_bound_reference": null
+    },
+    {
+      "id": "diamant_5000m",
+      "description": "references/cases/diamant_5000m/case.md",
+      "legacy_claims": [
+        "diamond_height"
+      ],
+      "recordings": [
+        {
+          "path": "references/cases/diamant_5000m/2023-11-06-LXV-5CT-01.igc",
+          "size_bytes": 672763,
+          "sha256": "50630a9e92889f3ba43a10850a5e26b9994d33397d1d4a9f03269621cff35aad",
+          "device_id": "5CT",
+          "role": "additional_recorder"
+        },
+        {
+          "path": "references/cases/diamant_5000m/2023-11-06-LXV-5KK-03.igc",
+          "size_bytes": 913558,
+          "sha256": "3ae48461d9ba8c49cd310bd9f3f7322363e16cb62992c8a029ac013309f98b94",
+          "device_id": "5KK",
+          "role": "legacy_workbook_source"
+        }
+      ],
+      "legacy_workbook": {
+        "path": "references/cases/diamant_5000m/Vyhodnocovacia tabulka v4-1 - STRATIL - 5000m.xlsx",
+        "size_bytes": 1143460,
+        "sha256": "37f7105a6fbd58abfc608fb2960b406b56a8c29a565c63e0b4481acdd1d8f23d",
+        "height_correction_mode": "pressure_calibrated",
+        "rules_edition": null
+      },
+      "legacy_template": {
+        "path": "references/cases/diamant_500km/Vyhodnocovacia tabulka v4-1.xlsx",
+        "size_bytes": 648726,
+        "sha256": "110c33264b4364fbb52b01b0c6f792706e6c77454d7499bcdae40f981e7c49d8"
+      },
+      "calibration_document": {
+        "path": "references/cases/diamant_5000m/5KK_kalibracni_krivka.jpeg",
+        "size_bytes": 196813,
+        "sha256": "c614e2ba29b602ce4bbdb1796f1b95d4796d9d384d78713bc74173ecc4126e3d",
+        "device_id": "5KK",
+        "numeric_transcription": null
+      },
+      "igc_facts_fixture": "fixtures/cases/diamant_5000m/igc.json",
+      "rules_bound_reference": null
+    },
+    {
+      "id": "diamant_500km",
+      "description": "references/cases/diamant_500km/case.md",
+      "legacy_claims": [
+        "diamond_distance"
+      ],
+      "recordings": [
+        {
+          "path": "references/cases/diamant_500km/559vfap1.igc",
+          "size_bytes": 1739752,
+          "sha256": "6490360c2cf414f19e5d062b1baef67831c5436d4a3d05eb318ae115d7904ad4",
+          "device_id": "FAP",
+          "role": "legacy_workbook_source"
+        }
+      ],
+      "legacy_workbook": {
+        "path": "references/cases/diamant_500km/Vyhodnocovacia tabulka v4-1 - PROKOP Vit - 500km.xlsx",
+        "size_bytes": 1625176,
+        "sha256": "fb7c7f591b84e3e9d3b17ba196e11bf5b6ce5d15c5657ac75651f41c5adeda91",
+        "height_correction_mode": "pressure_calibrated",
+        "rules_edition": null
+      },
+      "legacy_template": {
+        "path": "references/cases/diamant_500km/Vyhodnocovacia tabulka v4-1.xlsx",
+        "size_bytes": 648726,
+        "sha256": "110c33264b4364fbb52b01b0c6f792706e6c77454d7499bcdae40f981e7c49d8"
+      },
+      "calibration_document": {
+        "path": "references/cases/diamant_500km/kalibracni_krivka_FAP_2023.pdf",
+        "size_bytes": 144942,
+        "sha256": "0c5981aca5af72b8e65dacad9d112a66d2622219d78ccd38504cf121a9e053be",
+        "device_id": "FAP",
+        "numeric_transcription": "fixtures/calibration-FAP-2023.json"
+      },
+      "igc_facts_fixture": "fixtures/expected-559vfap1.json",
+      "rules_bound_reference": "fixtures/rules/sc3-2025-diamond-distance-559vfap1.json"
+    },
+    {
+      "id": "diplom_750",
+      "description": "references/cases/diplom_750/case.md",
+      "legacy_claims": [
+        "distance_diploma_750"
+      ],
+      "recordings": [
+        {
+          "path": "references/cases/diplom_750/36IVFAP1.igc",
+          "size_bytes": 2405284,
+          "sha256": "df79a853e22ebd36a2d623e1ed504cfb7972fa178539bc77030ba00c829ede87",
+          "device_id": "FAP",
+          "role": "legacy_workbook_source"
+        }
+      ],
+      "legacy_workbook": {
+        "path": "references/cases/diplom_750/Vyhodnocovacia tabulka-v4 - CUPÁK Michal.xlsx",
+        "size_bytes": 2041078,
+        "sha256": "13b449dbac65dcf5ea68cfc192559752a66da63a9a3055f176c0de5ecc33e121",
+        "height_correction_mode": "pressure_calibrated",
+        "rules_edition": null
+      },
+      "legacy_template": {
+        "path": "references/cases/diplom_750/Vyhodnocovacia tabulka (obecna) - VZOR-v4.xlsx",
+        "size_bytes": 648585,
+        "sha256": "d1633f8ad68d82bb416bcaa72e9b8ed6ddb221e0374433179cd608549aede319"
+      },
+      "calibration_document": {
+        "path": "references/cases/diplom_750/kalibracni_krivka_FAP_2023.pdf",
+        "size_bytes": 144942,
+        "sha256": "0c5981aca5af72b8e65dacad9d112a66d2622219d78ccd38504cf121a9e053be",
+        "device_id": "FAP",
+        "numeric_transcription": "fixtures/calibration-FAP-2023.json"
+      },
+      "igc_facts_fixture": "fixtures/cases/diplom_750/igc.json",
+      "rules_bound_reference": null
+    },
+    {
+      "id": "stribro_50km_1000m",
+      "description": "references/cases/stribro_50km_1000m/case.md",
+      "legacy_claims": [
+        "silver_distance",
+        "silver_height"
+      ],
+      "recordings": [
+        {
+          "path": "references/cases/stribro_50km_1000m/64bv31d1.igc",
+          "size_bytes": 734896,
+          "sha256": "86b0ee625fc6979dbdf8af3d021922c9620f57023e5cc787958f2b9b1110ff0d",
+          "device_id": "31D",
+          "role": "legacy_workbook_source"
+        }
+      ],
+      "legacy_workbook": {
+        "path": "references/cases/stribro_50km_1000m/Vyhodnocovacia tabulka v4-3 - Palatinus - 50km, 1000m.xlsx",
+        "size_bytes": 1081551,
+        "sha256": "00c83e3c78d6c8aff8f7aebaca598cbb7b1ad967a22f956845aaee200431c4a7",
+        "height_correction_mode": "pressure_calibrated",
+        "rules_edition": null
+      },
+      "legacy_template": null,
+      "calibration_document": {
+        "path": "references/cases/stribro_50km_1000m/kalibracni_krivka_31D_2021.jpg",
+        "size_bytes": 1970975,
+        "sha256": "04637a1377b5e79acac878a62448935fc6999cc865fe53f6831ce5b137cc157d",
+        "device_id": "31D",
+        "numeric_transcription": null
+      },
+      "igc_facts_fixture": "fixtures/cases/stribro_50km_1000m/igc.json",
+      "rules_bound_reference": null
+    },
+    {
+      "id": "stribro_5h_zlato_300km",
+      "description": "references/cases/stribro_5h_zlato_300km/case.md",
+      "legacy_claims": [
+        "five_hour_duration",
+        "gold_distance"
+      ],
+      "recordings": [
+        {
+          "path": "references/cases/stribro_5h_zlato_300km/68nv31d1.igc",
+          "size_bytes": 1297276,
+          "sha256": "b74f2c74fa8488da1b2fba52556de358c4371f9f2d5a891785a59ff3a911c412",
+          "device_id": "31D",
+          "role": "legacy_workbook_source"
+        }
+      ],
+      "legacy_workbook": {
+        "path": "references/cases/stribro_5h_zlato_300km/Vyhodnocovacia tabulka v4-3 - Palatinus - 5h, zlato 300km.xlsx",
+        "size_bytes": 1403184,
+        "sha256": "6043ac698db733f62d05aaf7d1addceadd37b6e666e6521210db2d2e169f9419",
+        "height_correction_mode": "pressure_calibrated",
+        "rules_edition": null
+      },
+      "legacy_template": null,
+      "calibration_document": {
+        "path": "references/cases/stribro_5h_zlato_300km/kalibracni_krivka_31D_2021.jpg",
+        "size_bytes": 4950037,
+        "sha256": "5d046d63b7fa8562487d312e6e0ba3a2bc250a297b6721683d56261d59e4dce5",
+        "device_id": "31D",
+        "numeric_transcription": null
+      },
+      "igc_facts_fixture": "fixtures/cases/stribro_5h_zlato_300km/igc.json",
+      "rules_bound_reference": null
+    }
+  ]
+}

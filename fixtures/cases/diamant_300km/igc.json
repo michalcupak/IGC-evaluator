@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "method": "Nezávislá kontrola pevných polí po řádcích v původních bajtech IGC. Počty ani časy nepocházejí z Excelu.",
+  "recordings": [
+    {
+      "source": {
+        "path": "references/cases/diamant_300km/47jvfap1.igc",
+        "size_bytes": 1851173,
+        "sha256": "9062aa145c549868881ab24ac6d66f4092049f22558bb6c264f86fbb47a8e872"
+      },
+      "flight_date": "2024-07-19",
+      "line_count": 35454,
+      "b_fix_count": 19314,
+      "valid_a_fix_count": 19314,
+      "invalid_v_fix_count": 0,
+      "first_fix": "09:35:49",
+      "last_fix": "14:57:45"
+    }
+  ]
+}

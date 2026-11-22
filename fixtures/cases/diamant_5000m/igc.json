@@ -1,0 +1,34 @@
+{
+  "schema_version": 1,
+  "method": "Nezávislá kontrola pevných polí po řádcích v původních bajtech IGC. Počty ani časy nepocházejí z Excelu.",
+  "recordings": [
+    {
+      "source": {
+        "path": "references/cases/diamant_5000m/2023-11-06-LXV-5CT-01.igc",
+        "size_bytes": 672763,
+        "sha256": "50630a9e92889f3ba43a10850a5e26b9994d33397d1d4a9f03269621cff35aad"
+      },
+      "flight_date": "2023-11-06",
+      "line_count": 13268,
+      "b_fix_count": 13087,
+      "valid_a_fix_count": 13087,
+      "invalid_v_fix_count": 0,
+      "first_fix": "07:17:54",
+      "last_fix": "10:58:05"
+    },
+    {
+      "source": {
+        "path": "references/cases/diamant_5000m/2023-11-06-LXV-5KK-03.igc",
+        "size_bytes": 913558,
+        "sha256": "3ae48461d9ba8c49cd310bd9f3f7322363e16cb62992c8a029ac013309f98b94"
+      },
+      "flight_date": "2023-11-06",
+      "line_count": 18016,
+      "b_fix_count": 17799,
+      "valid_a_fix_count": 15423,
+      "invalid_v_fix_count": 2376,
+      "first_fix": "07:03:29",
+      "last_fix": "12:00:38"
+    }
+  ]
+}

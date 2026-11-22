@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "method": "Nezávislá kontrola pevných polí po řádcích v původních bajtech IGC. Počty ani časy nepocházejí z Excelu.",
+  "recordings": [
+    {
+      "source": {
+        "path": "references/cases/diplom_750/36IVFAP1.igc",
+        "size_bytes": 2405284,
+        "sha256": "df79a853e22ebd36a2d623e1ed504cfb7972fa178539bc77030ba00c829ede87"
+      },
+      "flight_date": "2023-06-18",
+      "line_count": 36723,
+      "b_fix_count": 32245,
+      "valid_a_fix_count": 32245,
+      "invalid_v_fix_count": 0,
+      "first_fix": "08:23:19",
+      "last_fix": "17:20:43"
+    }
+  ]
+}
