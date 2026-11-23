@@ -1,0 +1,43 @@
+import type { EvaluationSnapshot } from "../../src/evaluation.js";
+import type { FlightData, Recalculation, Reply, Request, Response } from "./flight-worker.js";
+
+export class FlightEngine {
+  private readonly worker = new Worker(new URL("./flight-worker.ts", import.meta.url), { type: "module" });
+  private id = 0;
+
+  async import(file: File): Promise<FlightData> {
+    const bytes = await file.arrayBuffer();
+    return await this.request({ kind: "import", bytes }, [bytes]) as FlightData;
+  }
+
+  async evaluate(input: Recalculation): Promise<EvaluationSnapshot> {
+    return await this.request({ kind: "evaluate", input }) as EvaluationSnapshot;
+  }
+
+  close() {
+    this.worker.terminate();
+  }
+
+  private request(input: Request, transfer: Transferable[] = []) {
+    const id = ++this.id;
+    return new Promise<Response>((resolve, reject) => {
+      const clean = () => {
+        this.worker.removeEventListener("message", message);
+        this.worker.removeEventListener("error", error);
+      };
+      const message = (event: MessageEvent<Reply>) => {
+        if (event.data.id !== id) return;
+        clean();
+        if ("error" in event.data) reject(new Error(event.data.error));
+        else resolve(event.data.data);
+      };
+      const error = () => {
+        clean();
+        reject(new Error("Výpočetní proces se nepodařilo spustit."));
+      };
+      this.worker.addEventListener("message", message);
+      this.worker.addEventListener("error", error);
+      this.worker.postMessage({ ...input, id }, transfer);
+    });
+  }
+}

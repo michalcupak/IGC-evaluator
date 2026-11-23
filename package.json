@@ -7,23 +7,36 @@
     "node": ">=24"
   },
   "scripts": {
-    "build": "npm run build:core && node scripts/bundle-excel-template.mjs",
+    "build": "npm run build:core && node scripts/bundle-excel-template.mjs && npm run build:app",
     "build:core": "tsc",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.web.json",
     "prestart": "npm run build:core",
     "start": "node dist/index.js",
     "preevaluate": "npm run build:core",
     "evaluate": "node dist/index.js evaluate",
     "preexport:prototype": "npm run build",
     "export:prototype": "node dist/export-prototype.js",
-    "test": "npm run build && node --test --test-isolation=none"
+    "test": "npm run build && node --test --test-isolation=none",
+    "dev": "vite",
+    "preview": "vite preview --host 127.0.0.1",
+    "build:app": "vite build",
+    "test:e2e": "playwright test"
   },
   "dependencies": {
+    "@tesseract.js-data/eng": "1.0.0",
     "fflate": "0.8.2",
-    "geographiclib-geodesic": "2.2.0"
+    "geographiclib-geodesic": "2.2.0",
+    "pdfjs-dist": "6.5.438",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "tesseract.js": "7.0.0"
   },
   "devDependencies": {
+    "@playwright/test": "1.65.1",
     "@types/node": "^24",
-    "typescript": "6.0.3"
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0",
+    "typescript": "6.0.3",
+    "vite": "8.3.8"
   }
 }

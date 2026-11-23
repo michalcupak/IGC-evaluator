@@ -1,0 +1,298 @@
+import { Component, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createRoot } from "react-dom/client";
+import type { CalibrationRef } from "../../src/calibration.js";
+import { calibrationFromRecord, calibrationRef, type CalibrationRecord } from "../../src/calibration-record.js";
+import { readEvaluationArchive, validateRulesCheck } from "../../src/evaluation-archive.js";
+import type { EvaluationSelections, EvaluationSnapshot } from "../../src/evaluation.js";
+import { ruleDocuments, type LocalRuleFiles, type ManualRulesCheck } from "../../src/m3-rules.js";
+import { sha256Hex } from "../../src/sha256.js";
+import { CalibrationPanel, calibrationLabel } from "./calibration-panel.js";
+import { readCalibrations } from "./calibration-storage.js";
+import { downloadJson, errorMessage } from "./files.js";
+import { FlightEngine } from "./flight-engine.js";
+import { FlightView } from "./flight-view.js";
+import type { FlightData } from "./flight-worker.js";
+import { FileButton } from "./ui.js";
+import "./styles.css";
+
+type Snapshot = EvaluationSnapshot & { readonly availableCalibrationRef?: CalibrationRef | null };
+type Session = { readonly flight: FlightData; readonly name: string; readonly result: Snapshot; readonly archiveViewId: string | null };
+type View = "flight" | "calibration";
+const keyFor = (record: CalibrationRecord) => record.calibrationSha256;
+
+function sameRevision(ref: CalibrationRef | null | undefined, record: CalibrationRecord) {
+  return ref?.id === record.id && ref.revision === record.revision && ref.sourceSha256 === record.source.sha256 &&
+    ref.calibrationSha256 === record.calibrationSha256;
+}
+
+function CalibrationControls({ records, session, disabled, selected, onSelect, onToggle, showLibrary }:
+  { records: CalibrationRecord[]; session: Session; disabled: boolean; selected?: CalibrationRecord;
+    onSelect: (record?: CalibrationRecord) => void; onToggle: (on: boolean) => void; showLibrary: () => void }) {
+  const eligible = records.filter((record) => calibrationFromRecord(record).matches(session.flight.recorder));
+  const applied = session.result.appliedCalibrationRef;
+  const missing = applied && !eligible.some((record) => sameRevision(applied, record));
+  const checked = session.result.heightCorrectionMode === "pressure_calibrated";
+  return <section className="mode-bar" aria-label="Výškový režim">
+    <div className="mode-text">
+      <label className="switch-label">
+        <input type="checkbox" checked={checked} disabled={disabled || (!checked && !selected)}
+          onChange={(event) => onToggle(event.target.checked)} />
+        <span>Použít kalibrační korekci výšek</span>
+      </label>
+      <small>{checked ? "Kalibrovaná tlaková výška" : "Původní tlaková výška"}</small>
+    </div>
+    <div className="actions">
+      <label>
+        <span className="sr-only">Potvrzená kalibrace</span>
+        <select aria-label="Potvrzená kalibrace" value={selected ? keyFor(selected) : ""} disabled={disabled}
+          onChange={(event) => onSelect(eligible.find((record) => keyFor(record) === event.target.value))}>
+          <option value="" disabled={checked}>{eligible.length ? "Vyberte potvrzenou kalibraci" : "Bez potvrzené kalibrace pro logger"}</option>
+          {eligible.map((record) => <option key={keyFor(record)} value={keyFor(record)}>{calibrationLabel(record)}
+            {eligible.some((item) => item !== record && calibrationLabel(item) === calibrationLabel(record))
+              ? " · " + record.calibrationSha256.slice(0, 8) : ""}</option>)}
+        </select>
+      </label>
+      <button className="button small" onClick={showLibrary}>Knihovna kalibrací</button>
+    </div>
+    {missing && <p className="message" role="status">Použitá revize kalibrace chybí v knihovně. Uložený výsledek lze prohlížet.
+      Pro přepočet obnovte stejnou revizi nebo výslovně zvolte jinou kalibraci či vypněte korekci.</p>}
+  </section>;
+}
+
+class ArchiveErrorBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() { return { failed: true }; }
+  render() {
+    return this.state.failed ? <p role="alert" className="message danger">Uložený výsledek obsahuje neúplná data pro zobrazení.</p>
+      : this.props.children;
+  }
+}
+
+function App() {
+  const [view, setView] = useState<View>("flight");
+  const [session, setSession] = useState<Session | null>(null);
+  const [records, setRecords] = useState<CalibrationRecord[]>([]);
+  const [available, setAvailable] = useState<CalibrationRef | null>(null);
+  const [ruleFiles, setRuleFiles] = useState<LocalRuleFiles>({});
+  const [rulesCheck, setRulesCheck] = useState<ManualRulesCheck>();
+  const [work, setWork] = useState("");
+  const [error, setError] = useState("");
+  const [dragging, setDragging] = useState(false);
+  const engine = useRef<FlightEngine | null>(null);
+  const working = useRef(false);
+
+  async function refreshRecords() {
+    const entries = await readCalibrations();
+    setRecords(entries.sort((a, b) => a.deviceId.localeCompare(b.deviceId) ||
+      b.date.localeCompare(a.date) || b.revision - a.revision));
+  }
+  useEffect(() => {
+    void refreshRecords().catch((cause) => setError(errorMessage(cause)));
+    return () => { engine.current?.close(); };
+  }, []);
+
+  async function run(label: string, operation: () => Promise<void>) {
+    if (working.current) return;
+    working.current = true;
+    setWork(label);
+    setError("");
+    try { await operation(); }
+    catch (cause) { setError(errorMessage(cause)); }
+    finally { working.current = false; setWork(""); }
+  }
+
+  const applied = session?.result.appliedCalibrationRef;
+  const selected = records.find((record) => sameRevision(applied ?? available, record));
+  const appliedRecord = records.find((record) => sameRevision(applied, record));
+  const chartCalibration = useMemo(() => {
+    if (!appliedRecord || !session) return null;
+    const calibration = calibrationFromRecord(appliedRecord);
+    return calibration.matches(session.flight.recorder) ? calibration : null;
+  }, [session, appliedRecord]);
+
+  async function startFlight(file: File) {
+    await run("Načítám a analyzuji IGC…", async () => {
+      const next = new FlightEngine();
+      try {
+        const flight = await next.import(file);
+        const selections: EvaluationSelections = {
+          release: null, endFixIndex: null, distanceOrigin: null,
+          course: { turnpointOrder: [1, 2], startId: null, finishId: null },
+        };
+        const result = await next.evaluate({ id: crypto.randomUUID(), evaluationAsOf: new Date().toISOString(),
+          calibration: null, localRuleFiles: {}, selections });
+        engine.current?.close();
+        engine.current = next;
+        setSession({ name: file.name, flight, result, archiveViewId: null });
+        setAvailable(null);
+        setRulesCheck(undefined);
+        setRuleFiles({});
+        setView("flight");
+      } catch (cause) {
+        next.close();
+        throw cause;
+      }
+    });
+  }
+
+  async function evaluate(
+    selections: EvaluationSelections, calibration: CalibrationRecord | null,
+    localRuleFiles = ruleFiles, check = rulesCheck,
+  ) {
+    if (!session || !engine.current) return;
+    const previous = session.result;
+    const result = await engine.current.evaluate({ id: previous.id, previous,
+      calibration, selections, evaluationAsOf: new Date().toISOString(), localRuleFiles, rulesCheck: check });
+    setSession({ ...session, result, archiveViewId: null });
+  }
+
+  function requireApplied() {
+    if (session?.result.heightCorrectionMode === "pressure_calibrated" && (!appliedRecord || !chartCalibration)) {
+      throw new Error("Přepočet vyžaduje použitou revizi kalibrace. Obnovte ji z knihovny nebo zvolte jiný výškový režim.");
+    }
+    return appliedRecord ?? null;
+  }
+
+  function changeSelections(selections: EvaluationSelections) {
+    void run("Přepočítávám let…", () => evaluate(selections, requireApplied()));
+  }
+
+  function changeCalibration(record?: CalibrationRecord) {
+    const ref = record ? calibrationRef(record) : null;
+    if (session?.result.heightCorrectionMode === "pressure_calibrated" && record) {
+      void run("Přepočítávám s vybranou kalibrací…", async () => {
+        await evaluate(session.result.selections, record);
+        setAvailable(ref);
+      });
+    } else {
+      setAvailable(ref);
+    }
+  }
+
+  function toggleCalibration(enabled: boolean) {
+    if (!session) return;
+    void run("Přepočítávám výškové závislosti…", async () => {
+      if (enabled && !selected) throw new Error("Vyberte potvrzenou kalibraci tohoto přístroje.");
+      await evaluate(session.result.selections, enabled ? selected! : null);
+      if (!enabled && applied) setAvailable(applied);
+    });
+  }
+
+  async function openArchive(file: File) {
+    if (!session) return;
+    await run("Otevírám uložené hodnocení…", async () => {
+      const result: Snapshot = readEvaluationArchive(await file.text(), session.flight.sha256);
+      setSession({ ...session, result, archiveViewId: crypto.randomUUID() });
+      setAvailable(result.availableCalibrationRef ?? result.appliedCalibrationRef);
+      setRulesCheck(undefined);
+      setRuleFiles({});
+    });
+  }
+
+  async function loadRuleFiles(files: File[]) {
+    if (!session) return;
+    await run("Kontroluji otisky PDF pravidel…", async () => {
+      const found: LocalRuleFiles = Object.fromEntries(await Promise.all(files.map(async (file) => {
+        const hash = await sha256Hex(new Uint8Array(await file.arrayBuffer()));
+        const doc = ruleDocuments.find((known) => known.sha256 === hash || known.file === file.name);
+        if (!doc) throw new Error("Soubor " + file.name + " nelze přiřadit k podporované sadě FAI.");
+        return [doc.id, hash] as const;
+      })));
+      const merged = { ...ruleFiles, ...found };
+      await evaluate(session.result.selections, requireApplied(), merged);
+      setRuleFiles(merged);
+    });
+  }
+
+  function save() {
+    if (!session) return;
+    const result = session.result;
+    downloadJson(session.name.replace(/\.[^.]+$/, "") + "-hodnoceni-r" + result.revision + ".json",
+      { ...result, availableCalibrationRef: result.appliedCalibrationRef ? null : available });
+  }
+
+  return <>
+    <header className="shell-header">
+      <div className="shell">
+        <div className="brand"><span className="brand-mark" aria-hidden="true">↗</span><span>IGC Evaluator</span></div>
+        <nav aria-label="Hlavní navigace">
+          <button aria-current={view === "flight" ? "page" : undefined} onClick={() => setView("flight")}>Hodnocení letu</button>
+          <button aria-current={view === "calibration" ? "page" : undefined} onClick={() => setView("calibration")}>Kalibrace</button>
+        </nav>
+        <span className="local-status"><i /> Lokální zpracování</span>
+      </div>
+    </header>
+    <main className="shell">
+      {error && <p className="message danger" role="alert">{error}</p>}
+      {work && <p className="message toast" role="status">{work}</p>}
+      <div hidden={view !== "flight"}>
+        {session ? <div className="flight-workspace">
+          <div className="workspace-heading">
+            <div>
+              <h1>{session.name}</h1>
+              <p>{session.flight.flightDate ?? "Datum neznámé"} · {[session.flight.recorder.manufacturer,
+                session.flight.recorder.model, session.flight.recorder.deviceId].filter(Boolean).join(" ") || "Logger neidentifikován"}
+                {" · " + new Intl.NumberFormat("cs").format(session.flight.fixes.length) + " fixů"}</p>
+            </div>
+            <div className="actions">
+              <FileButton accept=".igc" disabled={!!work} onFile={([file]) => void startFlight(file!)}>Načíst jiný IGC</FileButton>
+              <FileButton accept=".json" disabled={!!work} onFile={([file]) => void openArchive(file!)}>Otevřít hodnocení</FileButton>
+              <button className="button primary" disabled={!!work} onClick={save}>Uložit hodnocení</button>
+            </div>
+          </div>
+          {session.archiveViewId !== null && <p className="message">Uložená revize {session.result.revision} z {session.result.evaluationAsOf}.
+            Změnou výběru nebo výškového režimu vznikne nová revize.</p>}
+          <CalibrationControls records={records} session={session} disabled={!!work} selected={selected}
+            onSelect={changeCalibration} onToggle={toggleCalibration} showLibrary={() => setView("calibration")} />
+          <ArchiveErrorBoundary key={session.archiveViewId ?? session.result.id}>
+            <FlightView flight={session.flight} result={session.result} calibration={chartCalibration}
+              archived={session.archiveViewId !== null} busy={!!work} onChange={changeSelections} />
+          </ArchiveErrorBoundary>
+          <details className="panel rules-actions">
+            <summary>Ověřit místní sadu pravidel</summary>
+            <p>Doloženou kontrolu aktuálnosti a originály PDF lze přiložit k nové revizi. Výpočet je dostupný i bez nich.</p>
+            <div className="actions">
+              <FileButton accept=".pdf" multiple disabled={!!work} onFile={(files) => void loadRuleFiles(files)}>Přiložit PDF pravidel</FileButton>
+              <FileButton accept=".json" disabled={!!work} onFile={([file]) => void run("Ověřuji záznam kontroly…", async () => {
+                const check = validateRulesCheck(JSON.parse(await file!.text()));
+                if (Date.parse(check.checkedAt) > Date.now()) throw new Error("Čas kontroly pravidel je v budoucnosti.");
+                await evaluate(session.result.selections, requireApplied(), ruleFiles, check);
+                setRulesCheck(check);
+              })}>Přiložit záznam kontroly JSON</FileButton>
+            </div>
+          </details>
+        </div> : <div className="landing">
+          <div className="landing-heading">
+            <h1>Hodnocení letu</h1>
+            <p>Projděte letovou stopu, ověřte zájmové body a uložte samostatné hodnocení.</p>
+          </div>
+          <section className={"upload-panel" + (dragging ? " drag-active" : "")}
+            onDragOver={(event) => { event.preventDefault(); if (!work) setDragging(true); }}
+            onDragLeave={() => setDragging(false)}
+            onDrop={(event) => {
+              event.preventDefault();
+              setDragging(false);
+              const file = event.dataTransfer.files[0];
+              if (file && !work) void startFlight(file);
+            }}>
+            <div className="igc-emblem" aria-hidden="true">↑</div>
+            <h2>Načtěte soubor IGC</h2>
+            <p>Přetáhněte letový záznam sem nebo ho vyberte ze svého zařízení.</p>
+            <FileButton accept=".igc" primary disabled={!!work} onFile={([file]) => void startFlight(file!)}>Vybrat IGC</FileButton>
+          </section>
+          <div className="landing-notes">
+            <p><strong>Kontrola trati</strong><br />Opřete výběr vypnutí a průletů o mapu, barogram a původní fixy.</p>
+            <p><strong>Kalibrace podle potřeby</strong><br />Let lze vyhodnotit z původních tlakových výšek. Korekci zapnete výslovně.</p>
+            <p><strong>Uložené hodnocení</strong><br />Pro obnovu načtěte původní IGC a pak otevřete JSON hodnocení.</p>
+          </div>
+        </div>}
+      </div>
+      <div hidden={view !== "calibration"}><CalibrationPanel records={records} changed={refreshRecords} /></div>
+    </main>
+    <footer className="shell app-footer"><span>IGC Evaluator</span><span>Výpočty WGS84 · časy v UTC</span></footer>
+  </>;
+}
+
+const root = document.getElementById("root");
+if (!root) throw new Error("Chybí kořen aplikace.");
+createRoot(root).render(<App />);

@@ -1,0 +1,344 @@
+import { useState } from "react";
+import type { ConfirmedCalibration } from "../../src/calibration.js";
+import type { EvaluationSelections, EvaluationSnapshot, ReleaseSelection } from "../../src/evaluation.js";
+import { isPositionFix } from "../../src/flight-evidence.js";
+import type { Coordinates } from "../../src/geodesy.js";
+import type { IgcFix } from "../../src/igc.js";
+import { pressureHeights } from "../../src/pressure.js";
+import { FlightMap, FlightProfile, fixFocus, type Focus, type WindowRange } from "./flight-plots.js";
+import type { FlightData } from "./flight-worker.js";
+import { fmt, km } from "./ui.js";
+
+type FixEvidence = {
+  elapsedSeconds: number;
+  timestampUtc: string | null;
+  coordinates: Coordinates | null;
+  pressureRawM: number | null;
+  pressureCalibratedM: number | null;
+  gnssM: number | null;
+} & ({ kind: "recorded"; fixIndex: number; clockUtc: string; lineNumber: number } |
+  { kind: "interpolated"; fraction: number; representativeFix: { fixIndex: number };
+    before: { lineNumber: number; pressureRawM: number | null; raw: string };
+    after: { lineNumber: number; pressureRawM: number | null; raw: string } });
+
+const ruleStatuses: Record<EvaluationSnapshot["rules"]["status"], string> = {
+  freshness_unverified: "Aktuálnost neověřena", update_required: "Vyžaduje aktualizaci", implementation_pending: "Chybí ověřená sada",
+  verified_current: "Aktuálnost ověřena",
+};
+const calculationStatuses: Record<EvaluationSnapshot["claims"][number]["calculationStatus"], string> = {
+  altitude_scope_unsupported: "Výška mimo rozsah profilu",
+  height_time_ambiguity: "Rozporné výšky ve stejném čase",
+  unavailable: "Výpočet čeká na údaje",
+  time_ambiguity: "Čas záznamu vyžaduje kontrolu",
+  raw_analysis_only: "Analýza z původních výšek",
+  local_rules_only: "Podmíněný výsledek podle lokální sady",
+  conditional: "Podmíněný výsledek",
+};
+const eligibilityLabels: Record<string, string> = {
+  before_release: "Před vypnutím", after_end: "Po konci úseku", eligible: "Použitelné", in_window: "V úseku",
+  needs_position_review: "Rozporné polohy", needs_gap_review: "Mezera k posouzení", release_required: "Čeká na vypnutí",
+  no_complete_route: "Bez navazující trati", before_required_turnpoints: "Před dosažením obou OB",
+};
+
+function evidenceTime(evidence: FixEvidence) {
+  return evidence.timestampUtc?.slice(11, evidence.kind === "recorded" ? 19 : 23) ??
+    (evidence.kind === "recorded" ? evidence.clockUtc : fmt(evidence.elapsedSeconds, "s"));
+}
+
+function recordedStatus(value: string) {
+  return value === "manual_override" ? "Ruční volba" : value === "confirmed" ? "Potvrzeno" : "Kandidát";
+}
+
+export function FlightView({ flight, result, calibration, archived, busy, onChange }:
+  { flight: FlightData; result: EvaluationSnapshot; calibration: ConfirmedCalibration | null;
+    archived: boolean; busy: boolean; onChange: (selections: EvaluationSelections) => void }) {
+  const [current, setCurrent] = useState<Focus | null>(null);
+  const [range, setRange] = useState<WindowRange | null>(null);
+  const [evidence, setEvidence] = useState<FixEvidence | null>(null);
+  const first = flight.fixes.find((fix) => fix.time?.elapsedSeconds != null);
+  const last = flight.fixes.findLast((fix) => fix.time?.elapsedSeconds != null);
+  const focus = current ?? (first ? fixFocus(first) : null);
+  const fix = focus ? flight.fixes[focus.fixIndex] : null;
+  const claim = result.claims[0];
+  const course = claim?.course;
+  const chosen = course?.selected;
+  const { selections } = result;
+
+  function zoomAt(time: number, size = 180) {
+    const from = first?.time?.elapsedSeconds ?? time;
+    const to = last?.time?.elapsedSeconds ?? time;
+    if (to - from <= size) { setRange(null); return; }
+    const start = Math.max(from, Math.min(time - size / 2, to - size));
+    setRange([start, start + size]);
+  }
+
+  function selectFix(next: IgcFix) {
+    const point = fixFocus(next);
+    setCurrent(point);
+    setEvidence(null);
+    if (point.elapsed !== null && range && (point.elapsed < range[0] || point.elapsed > range[1])) {
+      zoomAt(point.elapsed, range[1] - range[0]);
+    }
+  }
+
+  function selectEvidence(next: FixEvidence) {
+    setEvidence(next);
+    setCurrent({
+      elapsed: next.elapsedSeconds, coordinates: next.coordinates, kind: next.kind,
+      fixIndex: next.kind === "recorded" ? next.fixIndex : next.representativeFix.fixIndex,
+    });
+    zoomAt(next.elapsedSeconds);
+  }
+
+  function setRelease(fixIndex: number, status: ReleaseSelection["status"]) {
+    onChange({ ...selections, release: { fixIndex, status, source: "user",
+      note: status === "confirmed" ? "Potvrzený návrh vypnutí." : "Ruční volba polohového fixu v čase vypnutí." } });
+  }
+
+  const events: { name: string; evidence: FixEvidence; state: string }[] = [];
+  if (result.release.selected) events.push({ name: "Vypnutí", evidence: result.release.selected.evidence,
+    state: recordedStatus(result.release.selected.status) });
+  if (chosen) {
+    events.push({ name: "VBT · " + (course && "route" in course ? course.route?.[0]?.name ?? "Start" : "Start"),
+      evidence: chosen.start.evidence, state: recordedStatus(chosen.start.status) });
+    for (const turn of chosen.turnpoints) if (turn.selected) events.push({
+      name: "OB " + turn.order + " · " + turn.waypoint.name, evidence: turn.selected,
+      state: turn.selectedZone === "sector" ? "Sektor" : "Válec",
+    });
+    events.push({ name: "KBT · " + (course && "route" in course ? course.route?.at(-1)?.name ?? "Cíl" : "Cíl"),
+      evidence: chosen.finish.evidence, state: recordedStatus(chosen.finish.status) });
+  }
+  if (result.end) events.push({ name: "Konec úseku", evidence: result.end.evidence, state: "Ruční volba" });
+  if (result.statistics.heights.minimum[0]) events.push({ name: "Výškové minimum",
+    evidence: result.statistics.heights.minimum[0], state: "Statistika" });
+  if (result.statistics.heights.maximum[0]) events.push({ name: "Výškové maximum",
+    evidence: result.statistics.heights.maximum[0], state: "Statistika" });
+  if (result.statistics.gain?.selected) events.push(
+    { name: "Převýšení · dolní bod", evidence: result.statistics.gain.selected.low, state: "Statistika" },
+    { name: "Převýšení · horní bod", evidence: result.statistics.gain.selected.high, state: "Statistika" },
+  );
+  if (result.statistics.farthest?.candidates[0]) events.push({ name: "Nejvzdálenější bod",
+    evidence: result.statistics.farthest.candidates[0], state: "Statistika" });
+
+  const manoeuvres = result.release.proposals.manoeuvres.map((proposal) => ({
+    title: "Začátek manévru · změna směru " + fmt(proposal.metrics.turnDeg, "°") +
+      (proposal.metrics.dropM !== null ? " · pokles " + fmt(proposal.metrics.dropM, "m") : ""),
+    evidence: proposal.evidence,
+    samples: proposal.samples,
+  }));
+  const logger = result.release.proposals.logger.flatMap((proposal) => proposal.evidence
+    ? [{ title: "Začátek bezmotorového letu z loggeru", evidence: proposal.evidence, samples: [] }]
+    : []);
+  const canUseFix = !!fix && focus?.kind === "recorded" && isPositionFix(fix);
+  const paintedRaw = evidence ? evidence.pressureRawM : fix?.pressureM;
+  const paintedGnss = evidence ? evidence.gnssM : fix?.gnssM;
+  const heights = calibration && pressureHeights(flight.recorder, { heightCorrectionMode: "pressure_calibrated", calibration });
+  let paintedCorrected: number | null = null;
+  if (archived && evidence) {
+    paintedCorrected = evidence.pressureCalibratedM;
+  } else if (heights) {
+    const at = (pressure: number | null) => heights.at(pressure).heightM;
+    if (evidence?.kind === "interpolated") {
+      const { before, after, fraction } = evidence;
+      paintedCorrected = fraction === 0 ? at(before.pressureRawM)
+        : fraction === 1 ? at(after.pressureRawM)
+        : heights.between(before.pressureRawM, after.pressureRawM, fraction).heightM;
+    } else {
+      paintedCorrected = at(paintedRaw ?? null);
+    }
+  } else if (result.heightCorrectionMode === "pressure_calibrated") {
+    paintedCorrected = evidence?.pressureCalibratedM ?? null;
+  }
+
+  return <>
+    <div className="metric-strip">
+      <div><span>Započtená vzdálenost</span><strong>{claim?.calculation?.correctedDistanceM != null
+        ? km.format(claim.calculation.correctedDistanceM / 1000) + " km" : "—"}</strong>
+        <small>{claim ? calculationStatuses[claim.calculationStatus] : "Profil nedostupný"}</small></div>
+      <div><span>Trať 3TP</span><strong>{course?.courseM != null ? km.format(course.courseM / 1000) + " km" : "—"}</strong>
+        <small>{claim?.calculation ? "Srážka za zóny " + fmt(claim.calculation.zoneDeductionM / 1000, "km") +
+          " · výšková " + fmt(claim.calculation.heightLossDeductionM / 1000, "km") : "Diamond Distance · 500 km"}</small></div>
+      <div><span>Převýšení v úseku</span><strong>{fmt(result.statistics.gain?.gainM, "m")}</strong>
+        <small>Od vypnutí · do zvoleného konce</small></div>
+      <div><span>Sada pravidel</span><strong className="text-metric">{ruleStatuses[result.rules.status]}</strong>
+        <small>Formální uznání neověřeno</small></div>
+    </div>
+
+    <div className="flight-grid">
+      <section className="panel map-panel">
+        <header className="panel-head">
+          <h2>Mapa letu</h2>
+          <div className="actions compact">
+            <button className="button small" onClick={() => setRange(null)} disabled={!range}>Celý let</button>
+            <button className="button small" onClick={() => focus?.elapsed != null && zoomAt(focus.elapsed)}
+              disabled={focus?.elapsed == null}>Okolí bodu</button>
+          </div>
+        </header>
+        <FlightMap {...{ flight, result, range, focus }} onFix={selectFix} />
+        <div className="plot-key map-key"><span className="raw">Letová stopa</span><span className="route">Hodnocená trať a zóny</span></div>
+      </section>
+
+      <section className="panel events-panel">
+        <header className="panel-head"><h2>Události</h2><small>UTC</small></header>
+        {!selections.release && <p className="message inside">Vyberte vypnutí v návrzích nebo na časové ose.</p>}
+        {selections.release && !chosen && <p className="message inside">Pro aktuální volby se zatím nepodařilo prokázat úplnou trať.</p>}
+        <div className="table-wrap">
+          <table className="event-table">
+            <thead><tr><th scope="col">Bod</th><th scope="col">Čas</th><th scope="col">Stav</th></tr></thead>
+            <tbody>{events.map(({ name, evidence: item, state }) => <tr key={name} className={evidence === item ? "selected" : ""}>
+              <th scope="row"><button className="table-button" onClick={() => selectEvidence(item)}>{name}</button></th>
+              <td className="numeric">{evidenceTime(item)}</td><td>{state}</td>
+            </tr>)}</tbody>
+          </table>
+        </div>
+      </section>
+
+      <section className="panel profile-panel">
+        <header className="panel-head"><h2>Barogram</h2><small>{range ? "Přiblížený úsek" : "Celý záznam"}</small></header>
+        <FlightProfile fixes={flight.fixes} {...{ range, focus, calibration }} onFix={selectFix} />
+        <div className="scrubber">
+          <button className="button small" aria-label="Předchozí fix" disabled={!fix || fix.index <= 0}
+            onClick={() => fix && selectFix(flight.fixes[fix.index - 1]!)}>‹</button>
+          <input type="range" aria-label="Posun po fixech" min={0} max={Math.max(0, flight.fixes.length - 1)}
+            value={focus?.fixIndex ?? 0} onChange={(event) => selectFix(flight.fixes[Number(event.target.value)]!)} />
+          <button className="button small" aria-label="Následující fix" disabled={!fix || fix.index >= flight.fixes.length - 1}
+            onClick={() => fix && selectFix(flight.fixes[fix.index + 1]!)}>›</button>
+          <span className="numeric">#{fix?.index ?? "—"}</span>
+        </div>
+      </section>
+
+      <section className="panel fix-panel">
+        <header className="panel-head"><h2>Vybraný bod</h2><small>{evidence?.kind === "interpolated" ? "Interpolovaný průlet" : "Zaznamenaný fix"}</small></header>
+        <div className="panel-body">
+          <div className="fix-heading">
+            <strong className="numeric">{evidence ? evidenceTime(evidence) : fix?.time?.clockUtc ?? "—"} UTC</strong>
+            <span>{evidence?.kind === "interpolated" ? "Řádky " + evidence.before.lineNumber + "–" + evidence.after.lineNumber
+              : "Řádek " + (fix?.lineNumber ?? "—")}</span>
+          </div>
+          <dl className="fix-values">
+            <div><dt>Tlaková výška</dt><dd>{fmt(paintedRaw, "m")}</dd></div>
+            <div><dt>Kalibrovaná</dt><dd>{fmt(paintedCorrected, "m")}</dd></div>
+            <div><dt>GNSS výška</dt><dd>{fmt(paintedGnss, "m")}</dd></div>
+            <div><dt>ENL</dt><dd>{focus?.kind === "recorded" ? fix?.extensions.ENL ?? "—" : "—"}</dd></div>
+            <div><dt>MOP</dt><dd>{focus?.kind === "recorded" ? fix?.extensions.MOP ?? "—" : "—"}</dd></div>
+          </dl>
+          {fix && <details className="fix-source"><summary>Původní B-záznamy</summary>
+            <code className="break-all">{evidence?.kind === "interpolated" ? evidence.before.raw : fix.raw}</code>
+            {evidence?.kind === "interpolated" && <code className="break-all">{evidence.after.raw}</code>}
+          </details>}
+          <div className="actions">
+            <button className="button small" disabled={busy || !canUseFix} onClick={() => fix && setRelease(fix.index, "manual_override")}>
+              Nastavit vypnutí</button>
+            <button className="button small" disabled={busy || !canUseFix}
+              onClick={() => fix && onChange({ ...selections, endFixIndex: fix.index })}>Konec úseku zde</button>
+            <button className="button small" disabled={busy || !canUseFix}
+              onClick={() => fix && onChange({ ...selections, distanceOrigin: { kind: "fix", fixIndex: fix.index } })}>Počátek měření zde</button>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <div className="inspection-grid">
+      <section className="panel">
+        <header className="panel-head"><h2>Vypnutí a úsek</h2><small>{logger.length + manoeuvres.length} návrhů</small></header>
+        <div className="panel-body">
+          {!logger.length && !manoeuvres.length && <p className="hint">Automatický návrh chybí. Vypnutí lze nastavit ve vybraném fixu.</p>}
+          {[...logger, ...manoeuvres].map((proposal, index) => <div className="candidate" key={index}>
+            <button className="table-button" onClick={() => selectEvidence(proposal.evidence)}>
+              <strong className="numeric">{proposal.evidence.clockUtc}</strong> {proposal.title}</button>
+            <button className="button small" disabled={busy} onClick={() => setRelease(proposal.evidence.fixIndex, "confirmed")}>Potvrdit</button>
+            {proposal.samples.length > 0 && <details>
+              <summary>Okolní fixy manévru</summary>
+              <div className="table-wrap"><table className="compact-table"><thead><tr><th scope="col">Čas UTC</th>
+                <th scope="col">Tlak m</th><th scope="col">Rychlost m/s</th><th scope="col">Směr °</th></tr></thead>
+                <tbody>{proposal.samples.map((sample) => <tr key={sample.fixIndex}>
+                  <th scope="row"><button className="table-button" onClick={() => selectEvidence(sample)}>{sample.clockUtc}</button></th>
+                  <td>{fmt(sample.pressureRawM)}</td><td>{fmt(sample.speedMps)}</td><td>{fmt(sample.bearingDeg)}</td>
+                </tr>)}</tbody></table></div>
+            </details>}
+          </div>)}
+          <div className="actions">
+            {selections.release && <button className="button small" disabled={busy}
+              onClick={() => onChange({ ...selections, release: null })}>Zrušit volbu vypnutí</button>}
+            {selections.endFixIndex !== null && <button className="button small" disabled={busy}
+              onClick={() => onChange({ ...selections, endFixIndex: null })}>Celý zbytek záznamu</button>}
+          </div>
+        </div>
+      </section>
+
+      <section className="panel">
+        <header className="panel-head"><h2>Hodnocená trať</h2><small>Diamond Distance</small></header>
+        <div className="panel-body form-grid">
+          <label>Pořadí otočných bodů
+            <select disabled={busy} value={selections.course.turnpointOrder.join(",")}
+              onChange={(event) => onChange({ ...selections, course: { startId: null, finishId: null,
+                turnpointOrder: event.target.value === "2,1" ? [2, 1] : [1, 2] } })}>
+              <option value="1,2">OB 1 → OB 2</option><option value="2,1">OB 2 → OB 1</option>
+            </select>
+          </label>
+          <label>Počátek měření vzdálenosti
+            <select disabled={busy} value={selections.distanceOrigin?.kind ?? ""}
+              onChange={(event) => {
+                const kind = event.target.value;
+                if (kind !== "fix") onChange({ ...selections,
+                  distanceOrigin: kind === "release" || kind === "declared_start" ? { kind } : null });
+              }}>
+              <option value="">Bez měření</option><option value="release">Vypnutí</option>
+              <option value="declared_start">Deklarovaný start</option>
+              {selections.distanceOrigin?.kind === "fix" && <option value="fix">Fix #{selections.distanceOrigin.fixIndex}</option>}
+            </select>
+          </label>
+          <div className="form-note">Největší vzdálenost <strong>{fmt(result.statistics.farthest?.distanceM == null
+            ? null : result.statistics.farthest.distanceM / 1000, "km")}</strong></div>
+          {course && "startCandidates" in course && (["start", "finish"] as const).map((kind) => {
+            const candidates = (kind === "start" ? course.startCandidates : course.finishCandidates) ?? [];
+            const field = kind === "start" ? "startId" : "finishId";
+            const label = kind === "start" ? "Startovní páska" : "Cílová páska";
+            const choose = (id: string | null) => onChange({ ...selections, course: { ...selections.course, [field]: id } });
+            return <div className="crossings" key={kind}>
+              <details><summary>{label} · {candidates.length} průletů</summary>
+                <button className="button small" disabled={busy || selections.course[field] === null} onClick={() => choose(null)}>Automatická volba</button>
+                {candidates.map((candidate) => <div className="candidate" key={candidate.id}>
+                  <button className="table-button" onClick={() => selectEvidence(candidate.evidence)}>
+                    <strong className="numeric">{evidenceTime(candidate.evidence)}</strong> {eligibilityLabels[candidate.eligibility]}</button>
+                  <button className="button small" disabled={busy || candidate.eligibility !== "eligible" ||
+                    selections.course[field] === candidate.id} onClick={() => choose(candidate.id)}>Použít</button>
+                </div>)}
+              </details>
+            </div>;
+          })}
+        </div>
+      </section>
+    </div>
+
+    <section className="panel detail-panel">
+      <header className="panel-head"><h2>Zdroj a důkazy</h2><small>Revize {result.revision}</small></header>
+      <div className="panel-body">
+        <details><summary>Původní deklarace IGC</summary>
+          <p>{flight.originalDeclaration ? flight.originalDeclaration.route.map(({ name }) => name).join(" → ") : "Deklarace chybí."}</p></details>
+        <details><summary>Hlavička a diagnostika IGC · {flight.diagnostics.length} záznamů</summary>
+          <ul>{flight.headers.map(({ lineNumber, raw }) => <li className="numeric" key={lineNumber}>{raw}</li>)}</ul>
+          <ul>{flight.diagnostics.map((diagnostic, index) =>
+            <li key={index}>Řádek {diagnostic.lineNumber ?? "—"} · {diagnostic.code} {diagnostic.detail ?? ""}</li>)}</ul>
+          <p className="break-all numeric">SHA-256 {flight.sha256}</p>
+        </details>
+        <details><summary>Dokumenty a věcné kontroly</summary>
+          <p>{ruleStatuses[result.rules.status]} · {result.rules.rulesCheckedAt ?? "Bez záznamu kontroly"}</p>
+          <ul>{result.rules.documents.map((document) =>
+            <li key={document.id}>{document.id} · vydání {document.edition} · {
+              document.localStatus === "verified" ? "SHA-256 ověřeno"
+                : document.localStatus === "hash_mismatch" ? "neshodný SHA-256" : "PDF nepřiloženo"}</li>)}</ul>
+          <dl className="checks">
+            <div><dt>G-podpis</dt><dd>Neověřen</dd></div>
+            <div><dt>Předletová deklarace</dt><dd>{flight.originalDeclaration ? "Zaznamenána, k ověření" : "Chybí"}</dd></div>
+            <div><dt>Schválení loggeru</dt><dd>Neověřeno</dd></div>
+            <div><dt>Doklad kalibrace</dt><dd>{result.appliedCalibrationRef ? "K posouzení" : "Korekce vypnuta"}</dd></div>
+            <div><dt>Kontinuita letu</dt><dd>{claim?.evidence.continuity.status === "review_required" ? "Vyžaduje posouzení" : "Neověřena"}</dd></div>
+            <div><dt>Pohon</dt><dd>Kontrola neprovedena</dd></div>
+          </dl>
+          <p>Chybějící tlakové výšky v úseku {result.statistics.coverage.missingPressure} · mimo rozsah kalibrace {result.statistics.coverage.outsideCalibration}</p>
+        </details>
+      </div>
+    </section>
+  </>;
+}

@@ -38,6 +38,8 @@ export interface PreviousEvaluation {
   readonly history: readonly HistoryEntry[];
 }
 
+export type EvaluationSnapshot = ReturnType<typeof evaluateDiamondFlight>;
+
 interface EvaluationInput {
   readonly id: string;
   readonly evaluationAsOf: string;

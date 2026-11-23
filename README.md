@@ -1,6 +1,6 @@
 # IGC Evaluator
 
-Milníky M0 a M1 poskytují audit podkladů a lokální TypeScriptové jádro s příkazovým výpisem. M2 přidává prototyp zápisu do kopie Excelové šablony v4-3. M3 přidává detekci událostí, vyhodnocení profilu Diamond Distance / 3TP a uložení samostatného JSON. Kontrolní rozhraní a úplný export pokrývají další milníky.
+Milníky M0 a M1 poskytují audit podkladů a lokální TypeScriptové jádro s příkazovým výpisem. M2 přidává prototyp zápisu do kopie Excelové šablony v4-3. M3 přidává detekci událostí, vyhodnocení profilu Diamond Distance / 3TP a uložení samostatného JSON. M4 zpřístupňuje kontrolu letu a knihovnu kalibrací v prohlížeči. Úplný export pokrývá M5.
 
 ## Cíl
 
@@ -10,7 +10,7 @@ Korekce výšek je volitelná: nové hodnocení lze zpracovat s původní tlakov
 
 Excelová šablona je přibalená k vydané verzi aplikace. Uživatel ji nenahrává při založení ani při opakovaném hodnocení. Každý export vytvoří novou kopii čisté šablony; další verze šablony se dodává s aktualizací aplikace.
 
-První profil pro M3 je Diamond Distance / 3TP Distance se dvěma OB, podle přiloženého letu 500 km. M4 počítá s importem kalibračních PDF/JPG/PNG s kontrolou a opakovaným použitím. M6 zahrnuje přehled stříbrných a zlatých podmínek, tří diamantů a vzdálenostních diplomů s vlastním výpočtem a zdůvodněním každého nároku.
+První profil pro M3 je Diamond Distance / 3TP Distance se dvěma OB, podle přiloženého letu 500 km. M6 zahrnuje přehled stříbrných a zlatých podmínek, tří diamantů a vzdálenostních diplomů s vlastním výpočtem a zdůvodněním každého nároku.
 
 Každé nové hodnocení má používat nejnovější účinnou Sekci 3 a relevantní annexy k okamžiku vyhodnocení, i pro starší let. Přesné použité verze a ověření aktuálnosti se ukládají s výsledkem. Starý vyplněný Excel zůstává referencí; rozdíly způsobené novými pravidly se vysvětlí.
 
@@ -49,6 +49,30 @@ npm run evaluate -- --reference --origin release --mode pressure_calibrated \
 ```
 
 Příkaz pro příklad načte ruční referenční vypnutí. VBT, oba otočné body a KBT určí z IGC. Výpočet v JSON zahrnuje použitou sadu pravidel, důkazy, srážky a stav kontrol. [Volby, nové revize a ověření pravidel](docs/M3.md)
+
+## Kontrola letu a kalibrace v M4
+
+```sh
+npm ci
+npm run dev
+```
+
+V prohlížeči otevřete místní adresu, kterou vypíše Vite. Například načtěte `references/flight/559vfap1.igc`, prohlédněte návrh vypnutí a potvrďte ho nebo zvolte konkrétní fix. Kliknutí na průlet v tabulce přiblíží mapu i barogram. Šipkami pod barogramem přejdete na sousední fix. Pro obnovu výsledku nejprve načtěte stejný původní IGC a potom otevřete JSON přes **Otevřít hodnocení**.
+
+Na kartě **Kalibrace** vyberte `references/flight/calibration-FAP-2023.pdf`, otočte náhled o 90° a zvolte **Přečíst tabulku**. U jiného rozložení můžete vybrat výřez. V návrhu podle originálu zkontrolujte všech 12 řádků, identitu a jednotky. OCR může přečíst `0m` jako `Om` nebo vynechat číslici. Opravte chyby podle zdroje a poté přepis potvrďte. Pro další let stejného přístroje vyberte uloženou revizi a samostatně zapněte korekci. **Záloha JSON** uloží přepis s původem hodnot a **Originál** stáhne původní bajty. Po obnově JSON lze originál přiložit podle SHA-256.
+
+Mapa funguje bez síťových dlaždic. PDF.js i model OCR jsou součástí sestavení v `dist/web/`. Vite je pro běh servíruje lokálně. Pravidla lze doložit v části **Ověřit místní sadu pravidel** přiložením dostupných PDF a záznamu kontroly z M3.
+
+U vícestránkové tabulky přečtěte postupně každou stránku. Řádky se připojí do jednoho návrhu s odkazy na své stránky. Jednotky musí být slučitelné. Chybějící jednotku ověřte v originálu a zvolte ji v návrhu. Uložené hodnocení odkazuje na otisk přesného potvrzeného přepisu, takže i dvě odlišné kalibrace se stejným číslem revize lze obnovit vedle sebe. Při chybějící revizi se zobrazí uložené hodnoty a aplikace vyžádá podklad k přepočtu.
+
+```sh
+npm run build
+npm run preview
+npx playwright install chromium
+npm run test:e2e
+```
+
+Testy prohlížeče používají sestavení z `npm run build`. `npm test` ověřuje jádro a sestavení, `npm run typecheck` kontroluje také typy rozhraní.
 
 ## Obsah zadání
 

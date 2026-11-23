@@ -4,6 +4,7 @@ export interface CalibrationRef {
   readonly id: string;
   readonly revision: number;
   readonly sourceSha256: string;
+  readonly calibrationSha256?: string;
 }
 
 interface CalibrationRow {
@@ -53,10 +54,13 @@ export class ConfirmedCalibration {
 
   static fromNumbers(input: CalibrationInput): ConfirmedCalibration {
     const id = requiredText(input.ref.id, "ID");
-    const { revision } = input.ref;
+    const { revision, calibrationSha256 } = input.ref;
     const sourceSha256 = requiredText(input.ref.sourceSha256, "SHA-256 zdroje").toLowerCase();
     if (!/^[a-f0-9]{64}$/.test(sourceSha256) || !Number.isSafeInteger(revision) || revision < 1) {
       throw new TypeError("Neplatný SHA-256 zdroje nebo revize kalibrace.");
+    }
+    if (calibrationSha256 !== undefined && !/^[a-f0-9]{64}$/.test(calibrationSha256)) {
+      throw new TypeError("Neplatný otisk potvrzeného přepisu.");
     }
     const recorder = Object.freeze({
       manufacturer: requiredText(input.recorder.manufacturer, "výrobce"),
@@ -88,7 +92,7 @@ export class ConfirmedCalibration {
       }
       rows.push(Object.freeze({ indicated, etalon, correction: row.correction }));
     }
-    const ref = Object.freeze({ id, revision, sourceSha256 });
+    const ref = Object.freeze({ id, revision, sourceSha256, ...(calibrationSha256 === undefined ? {} : { calibrationSha256 }) });
     return Object.freeze(new ConfirmedCalibration(ref, recorder, serial, date, Object.freeze(rows)));
   }
 
@@ -109,7 +113,7 @@ export class ConfirmedCalibration {
       };
     });
     return ConfirmedCalibration.fromNumbers({
-      ref: { ...revision, sourceSha256 },
+      ref: { id: revision.id, revision: revision.revision, sourceSha256 },
       recorder: {
         manufacturer: requiredText(data.manufacturer, "výrobce"),
         model: requiredText(data.model, "model"),
