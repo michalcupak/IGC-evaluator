@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { ConfirmedCalibration } from "../../src/calibration.js";
 import type { EvaluationSelections, EvaluationSnapshot, ReleaseSelection } from "../../src/evaluation.js";
+import type { GroundEvent } from "../../src/excel-fields.js";
 import { isPositionFix } from "../../src/flight-evidence.js";
 import type { Coordinates } from "../../src/geodesy.js";
 import type { IgcFix } from "../../src/igc.js";
@@ -49,9 +50,10 @@ function recordedStatus(value: string) {
   return value === "manual_override" ? "Ruční volba" : value === "confirmed" ? "Potvrzeno" : "Kandidát";
 }
 
-export function FlightView({ flight, result, calibration, archived, busy, onChange }:
+export function FlightView({ flight, result, calibration, archived, busy, onChange, onExportFix }:
   { flight: FlightData; result: EvaluationSnapshot; calibration: ConfirmedCalibration | null;
-    archived: boolean; busy: boolean; onChange: (selections: EvaluationSelections) => void }) {
+    archived: boolean; busy: boolean; onChange: (selections: EvaluationSelections) => void;
+    onExportFix: (kind: GroundEvent, index: number) => void }) {
   const [current, setCurrent] = useState<Focus | null>(null);
   const [range, setRange] = useState<WindowRange | null>(null);
   const [evidence, setEvidence] = useState<FixEvidence | null>(null);
@@ -233,6 +235,10 @@ export function FlightView({ flight, result, calibration, archived, busy, onChan
               onClick={() => fix && onChange({ ...selections, endFixIndex: fix.index })}>Konec úseku zde</button>
             <button className="button small" disabled={busy || !canUseFix}
               onClick={() => fix && onChange({ ...selections, distanceOrigin: { kind: "fix", fixIndex: fix.index } })}>Počátek měření zde</button>
+            <button className="button small" disabled={busy || !canUseFix}
+              onClick={() => fix && onExportFix("takeoff", fix.index)}>Vzlet pro Excel</button>
+            <button className="button small" disabled={busy || !canUseFix}
+              onClick={() => fix && onExportFix("landing", fix.index)}>Přistání pro Excel</button>
           </div>
         </div>
       </section>

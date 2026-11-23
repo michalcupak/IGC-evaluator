@@ -1,5 +1,6 @@
-import { eventRows, igcLineCapacity, readBundledTemplate, writeWorkbook, type CellValue } from "./excel-template.js";
-import { hasUsablePosition, readIgcLines, type ImportedIgc } from "./igc.js";
+import { eventRows, readBundledTemplate, writeWorkbook, type CellValue } from "./excel-template.js";
+import { checkLookupFix, readEventFix, readLookupSource, secondsPerDay } from "./excel-source.js";
+import type { ImportedIgc } from "./igc.js";
 import { pressureHeights, type HeightSelection } from "./pressure.js";
 
 interface InterpolatedCrossing {
@@ -20,24 +21,7 @@ interface PrototypeInput {
   readonly courseDistanceM: number;
 }
 
-const secondsPerDay = 86_400;
 const lineRows = new Set([13, 38]);
-
-function readEventFix(flight: ImportedIgc, index: number) {
-  const fix = flight.fixes[index];
-  if (!fix || !hasUsablePosition(fix) || fix.time?.timestampUtc == null || fix.coordinates === null || fix.pressureM === null) {
-    throw new Error("Pro export chybí použitelný čas, poloha nebo tlaková výška fixu " + index + ".");
-  }
-  return {
-    fixIndex: fix.index,
-    lineNumber: fix.lineNumber,
-    timeUtc: fix.time.clockUtc,
-    timestampUtc: fix.time.timestampUtc,
-    secondsOfDay: fix.time.secondsOfDay,
-    pressureM: fix.pressureM,
-    coordinates: fix.coordinates,
-  };
-}
 
 function resolveEvent(
   flight: ImportedIgc,
@@ -80,24 +64,10 @@ function crossingClock(seconds: number): string {
 }
 
 export async function exportPrototypeWorkbook({ flight, events, heightSelection, courseDistanceM }: PrototypeInput) {
-  const igcLines = readIgcLines(flight.originalBytes);
-  if (igcLines.length > igcLineCapacity) {
-    throw new Error("IGC má " + igcLines.length + " řádků. Kapacita šablony v4-3 je 60 961 řádků.");
-  }
+  const { igcLines, keyCounts } = readLookupSource(flight);
   if ([...events.keys()].some((row) => row === 28 || row === 33 || !eventRows.some((allowed) => allowed === row))) {
     throw new Error("Prototyp Diamond Distance / 3TP očekává referenční variantu se dvěma OB.");
   }
-  const keyCounts = new Map<string, number>();
-  for (const line of igcLines) {
-    // Excel's exact VLOOKUP is case-insensitive, including for nonstandard IGC lines.
-    const key = line.slice(0, 7).toUpperCase();
-    if (!/^B\d{6}$/.test(key)) continue;
-    keyCounts.set(key, (keyCounts.get(key) ?? 0) + 1);
-  }
-  if (keyCounts.has("B000000")) {
-    throw new Error("Šablona v4-3 při záznamu B000000 zobrazí půlnoční fix u nevyužitých OB3 a OB4.");
-  }
-
   const heights = pressureHeights(flight.recorder, heightSelection);
   const raw = heights.settings.heightCorrectionMode === "pressure_raw";
   const times = new Map<string, CellValue>();
@@ -111,10 +81,7 @@ export async function exportPrototypeWorkbook({ flight, events, heightSelection,
     }
     const resolved = resolveEvent(flight, event, row, heights);
     const { representative, heightM } = resolved;
-    const key = "B" + representative.timeUtc.replaceAll(":", "");
-    if (keyCounts.get(key) !== 1 || representative.timestampUtc.slice(0, 10) !== flight.flightDate) {
-      throw new Error("Šablona v4-3 potřebuje jednoznačný klíč " + key + " v rámci dne letu.");
-    }
+    checkLookupFix(representative, flight.flightDate, keyCounts);
     if (heightM === null) throw new Error("Výška v Casy!L" + row + " je mimo rozsah potvrzené kalibrace.");
     times.set("C" + row, representative.secondsOfDay / secondsPerDay);
     if (raw || resolved.crossing) times.set("L" + row, heightM);

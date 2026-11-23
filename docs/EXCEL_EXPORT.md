@@ -6,7 +6,7 @@ Aplikace je vlastníkem vybraných událostí, geometrie, použitých pravidel a
 
 Zdrojová šablona: `references/excel/template-v4-3.xlsx`. Vyplněný vzor: `references/excel/reference-PROKOP-500km-v4-1.xlsx`. Vzor používá starší verzi a není definicí nového formátu. Výstup je vždy nový soubor. Originální IGC, kalibrační PDF a oba zdrojové sešity se nemění.
 
-Prototyp v obou režimech a postup jeho kontroly popisuje M2. Úplný export podporovaného scénáře patří do M5. [Ověření prototypu](M2.md)
+Prototyp v obou režimech a postup jeho kontroly popisuje M2. Export v M5 používá výsledek uloženého hodnocení a mapování `v4-3-5`. [Ověření prototypu](M2.md) · [Export hodnocení](M5.md)
 
 Po rozšíření na více nároků se každá výstupní kopie váže na konkrétní podporovaný nárok, jeho variantu, režim výšek a případnou použitou revizi kalibrace. Celý přehled výsledků patří do aplikace a uloženého hodnocení; nevkládat další řádky nebo přepisovat jiné buňky šablony kvůli jeho zobrazení. Nový typ výkonu potřebuje ověřené významové mapování, i když používá stejná zelená pole.
 

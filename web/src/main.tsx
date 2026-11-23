@@ -4,21 +4,29 @@ import type { CalibrationRef } from "../../src/calibration.js";
 import { calibrationFromRecord, calibrationRef, type CalibrationRecord } from "../../src/calibration-record.js";
 import { readEvaluationArchive, validateRulesCheck } from "../../src/evaluation-archive.js";
 import type { EvaluationSelections, EvaluationSnapshot } from "../../src/evaluation.js";
+import type { ExcelExportRecord } from "../../src/excel-evaluation.js";
+import { readExcelInputs, type ExcelInputs } from "../../src/excel-fields.js";
 import { ruleDocuments, type LocalRuleFiles, type ManualRulesCheck } from "../../src/m3-rules.js";
 import { sha256Hex } from "../../src/sha256.js";
 import { CalibrationPanel, calibrationLabel } from "./calibration-panel.js";
 import { readCalibrations } from "./calibration-storage.js";
-import { downloadJson, errorMessage } from "./files.js";
+import { ExcelPanel } from "./excel-panel.js";
+import { download, downloadJson, errorMessage } from "./files.js";
 import { FlightEngine } from "./flight-engine.js";
 import { FlightView } from "./flight-view.js";
 import type { FlightData } from "./flight-worker.js";
 import { FileButton } from "./ui.js";
 import "./styles.css";
 
-type Snapshot = EvaluationSnapshot & { readonly availableCalibrationRef?: CalibrationRef | null };
+type Snapshot = EvaluationSnapshot & {
+  readonly availableCalibrationRef?: CalibrationRef | null;
+  readonly excelInputs?: ExcelInputs;
+  readonly excelExports?: readonly ExcelExportRecord[];
+};
 type Session = { readonly flight: FlightData; readonly name: string; readonly result: Snapshot; readonly archiveViewId: string | null };
 type View = "flight" | "calibration";
 const keyFor = (record: CalibrationRecord) => record.calibrationSha256;
+const emptyExcelInputs = readExcelInputs(undefined);
 
 function sameRevision(ref: CalibrationRef | null | undefined, record: CalibrationRecord) {
   return ref?.id === record.id && ref.revision === record.revision && ref.sourceSha256 === record.source.sha256 &&
@@ -77,6 +85,7 @@ function App() {
   const [rulesCheck, setRulesCheck] = useState<ManualRulesCheck>();
   const [work, setWork] = useState("");
   const [error, setError] = useState("");
+  const [excelStatus, setExcelStatus] = useState<{ error: string; notice: string }>({ error: "", notice: "" });
   const [dragging, setDragging] = useState(false);
   const engine = useRef<FlightEngine | null>(null);
   const working = useRef(false);
@@ -127,6 +136,7 @@ function App() {
         setAvailable(null);
         setRulesCheck(undefined);
         setRuleFiles({});
+        setExcelStatus({ error: "", notice: "" });
         setView("flight");
       } catch (cause) {
         next.close();
@@ -143,7 +153,9 @@ function App() {
     const previous = session.result;
     const result = await engine.current.evaluate({ id: previous.id, previous,
       calibration, selections, evaluationAsOf: new Date().toISOString(), localRuleFiles, rulesCheck: check });
-    setSession({ ...session, result, archiveViewId: null });
+    setSession({ ...session, result: { ...result, excelInputs: previous.excelInputs, excelExports: previous.excelExports },
+      archiveViewId: null });
+    setExcelStatus({ error: "", notice: "" });
   }
 
   function requireApplied() {
@@ -186,6 +198,7 @@ function App() {
       setAvailable(result.availableCalibrationRef ?? result.appliedCalibrationRef);
       setRulesCheck(undefined);
       setRuleFiles({});
+      setExcelStatus({ error: "", notice: "" });
     });
   }
 
@@ -209,6 +222,46 @@ function App() {
     const result = session.result;
     downloadJson(session.name.replace(/\.[^.]+$/, "") + "-hodnoceni-r" + result.revision + ".json",
       { ...result, availableCalibrationRef: result.appliedCalibrationRef ? null : available });
+  }
+
+  const savedExcelInputs = session?.result.excelInputs;
+  const { inputs: excelInputs, problem: excelInputProblem } = useMemo(() => {
+    try {
+      readExcelInputs(savedExcelInputs);
+      return { inputs: savedExcelInputs ?? emptyExcelInputs, problem: "" };
+    } catch (cause) {
+      return { inputs: emptyExcelInputs, problem: errorMessage(cause) };
+    }
+  }, [savedExcelInputs]);
+  const savedExcelExports = session?.result.excelExports;
+  const excelHistoryProblem = savedExcelExports !== undefined && !Array.isArray(savedExcelExports)
+    ? "Seznam historických exportů v tomto archivu má neplatný formát." : "";
+
+  function updateExcelInputs(inputs: ExcelInputs) {
+    if (!session) return;
+    setSession({ ...session, result: { ...session.result, excelInputs: inputs } });
+    setExcelStatus({ error: "", notice: "" });
+  }
+
+  function exportExcel() {
+    if (!session || !engine.current) return;
+    const flightEngine = engine.current;
+    void run("Připravuji sešit Excelu…", async () => {
+      try {
+        setExcelStatus({ error: "", notice: "" });
+        if (excelInputProblem || excelHistoryProblem) throw new Error(excelInputProblem || excelHistoryProblem);
+        const { workbook, record } = await flightEngine.workbook({
+          evaluation: session.result, inputs: excelInputs, calibration: requireApplied(), exportedAt: new Date().toISOString(),
+        });
+        const name = session.name.replace(/\.[^.]+$/, "") + "-r" + session.result.revision + ".xlsx";
+        const exports = [...(session.result.excelExports ?? []), record];
+        setSession({ ...session, result: { ...session.result, excelInputs: record.inputs, excelExports: exports } });
+        download(name, new Blob([workbook], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
+        setExcelStatus({ error: "", notice: "Sešit je připravený. Záznam exportu uchováte uložením JSON hodnocení." });
+      } catch (cause) {
+        setExcelStatus({ error: errorMessage(cause), notice: "" });
+      }
+    });
   }
 
   return <>
@@ -238,6 +291,7 @@ function App() {
               <FileButton accept=".igc" disabled={!!work} onFile={([file]) => void startFlight(file!)}>Načíst jiný IGC</FileButton>
               <FileButton accept=".json" disabled={!!work} onFile={([file]) => void openArchive(file!)}>Otevřít hodnocení</FileButton>
               <button className="button primary" disabled={!!work} onClick={save}>Uložit hodnocení</button>
+              <a className="button" href="#excel-export">Export do Excelu</a>
             </div>
           </div>
           {session.archiveViewId !== null && <p className="message">Uložená revize {session.result.revision} z {session.result.evaluationAsOf}.
@@ -246,8 +300,12 @@ function App() {
             onSelect={changeCalibration} onToggle={toggleCalibration} showLibrary={() => setView("calibration")} />
           <ArchiveErrorBoundary key={session.archiveViewId ?? session.result.id}>
             <FlightView flight={session.flight} result={session.result} calibration={chartCalibration}
-              archived={session.archiveViewId !== null} busy={!!work} onChange={changeSelections} />
+              archived={session.archiveViewId !== null} busy={!!work} onChange={changeSelections}
+              onExportFix={(kind, index) => updateExcelInputs({ ...excelInputs, [kind]: index })} />
           </ArchiveErrorBoundary>
+          <ExcelPanel flight={session.flight} inputs={excelInputs} changed={updateExcelInputs} busy={!!work}
+            error={excelStatus.error || excelInputProblem || excelHistoryProblem}
+            notice={excelStatus.notice} exports={Array.isArray(savedExcelExports) ? savedExcelExports.length : 0} onExport={exportExcel} />
           <details className="panel rules-actions">
             <summary>Ověřit místní sadu pravidel</summary>
             <p>Doloženou kontrolu aktuálnosti a originály PDF lze přiložit k nové revizi. Výpočet je dostupný i bez nich.</p>

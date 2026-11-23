@@ -1,5 +1,6 @@
 import type { EvaluationSnapshot } from "../../src/evaluation.js";
-import type { FlightData, Recalculation, Reply, Request, Response } from "./flight-worker.js";
+import type { EvaluationWorkbook } from "../../src/excel-evaluation.js";
+import type { FlightData, Recalculation, Reply, Request, Response, WorkbookRequest } from "./flight-worker.js";
 
 export class FlightEngine {
   private readonly worker = new Worker(new URL("./flight-worker.ts", import.meta.url), { type: "module" });
@@ -12,6 +13,10 @@ export class FlightEngine {
 
   async evaluate(input: Recalculation): Promise<EvaluationSnapshot> {
     return await this.request({ kind: "evaluate", input }) as EvaluationSnapshot;
+  }
+
+  async workbook(input: WorkbookRequest): Promise<EvaluationWorkbook> {
+    return await this.request({ kind: "workbook", input }) as EvaluationWorkbook;
   }
 
   close() {

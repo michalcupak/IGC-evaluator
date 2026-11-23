@@ -352,3 +352,196 @@ test("úplná kalibrace v jádru pokrývá i výšku mimo deset řádků šablon
     heightSelection: { heightCorrectionMode: "pressure_calibrated", calibration },
   }), /deset řádků kalibrace/);
 });
+
+const { exportEvaluationWorkbook } = await import("../dist/excel-evaluation.js");
+const { evaluateDiamondFlight } = await import("../dist/evaluation.js");
+const m5Manifest = JSON.parse((await read("dist/web/excel-assets/release.json")).toString());
+const m5Template = await read("dist/web/excel-assets/template-v4-3.xlsx");
+const evaluationFor = (source, heightSelection, selections = {
+  release: { fixIndex: fixAt("08:59:18"), status: "manual_override", source: "user", note: "Referenční fix." },
+  endFixIndex: fixAt("15:23:13"), distanceOrigin: { kind: "release" },
+  course: { turnpointOrder: [1, 2], startId: null, finishId: null },
+}) => evaluateDiamondFlight(source, {
+  id: "m5-reference", evaluationAsOf: "2026-11-23T12:00:00.000Z", coreVersion: "m3-1", selections, heightSelection,
+});
+const m5Inputs = { takeoff: fixAt("08:55:59"), landing: fixAt("15:23:13"), administration: {} };
+const m5Base = { flight, inputs: m5Inputs, template: m5Template, manifest: m5Manifest, exportedAt: "2026-11-23T13:00:00.000Z" };
+
+test("M5 zabalí čistou v4-3 a promítne skutečné hodnocení v obou režimech", async () => {
+  assert.deepEqual(m5Template, original);
+  assert.equal(m5Manifest.exportMappingVersion, "v4-3-5");
+  assert.equal(m5Manifest.appVersion, JSON.parse((await read("package.json")).toString()).version);
+  const expected = JSON.parse((await read("fixtures/rules/sc3-2025-diamond-distance-559vfap1.json")).toString()).expected;
+  for (const cal of [null, calibration]) {
+    const evaluation = evaluationFor(flight, cal
+      ? { heightCorrectionMode: "pressure_calibrated", calibration: cal } : undefined);
+    const sampleAdmin = { pilot: "=1+1", birthDate: "1989-01-01", evaluator: "Testovací hodnotitel", observerLicense: "0032" };
+    const { workbook, record } = await exportEvaluationWorkbook({
+      ...m5Base, evaluation, calibration: cal,
+      inputs: { ...m5Inputs, administration: sampleAdmin },
+    });
+    const parts = unzipSync(workbook);
+    const readSheet = (i) => cells(xml(parts, sheetPath(i)));
+    const summary = readSheet(4);
+    const times = readSheet(2);
+    const fields = readSheet(9);
+    const pairs = readSheet(3);
+    const printed = readSheet(10);
+    assert.equal(text(fields.get("F6")), "=1+1");
+    assert.equal(formula(fields.get("F6")), undefined);
+    assert.equal(Number(value(fields.get("F7"))), (Date.UTC(1989, 0, 1) - Date.UTC(1899, 11, 30)) / 86400000);
+    assert.equal(text(fields.get("F23")), "0032");
+    assert.equal(text(summary.get("G10")), "Testovací hodnotitel");
+    assert.match(text(fields.get("B29")), /G-podpis neověřen/);
+    assert.match(text(fields.get("B34")), /09:04:14,340\/15:15:05,435 UTC/);
+    assert.match(text(fields.get("B34")), /Ověřit pohon.*\. Kontinuita k posouzení\./);
+    assert.equal(record.evidence.continuity.status, "review_required");
+    assert.equal(record.evidence.propulsion.status, "not_performed");
+    assert.equal(record.exportMappingVersion, "v4-3-5");
+    assert.equal(record.evaluationRevision, evaluation.revision);
+    assert.deepEqual(record.appliedCalibrationRef, evaluation.appliedCalibrationRef);
+    const core = evaluation.claims[0].calculation;
+    near(Number(value(summary.get("K8"))) * 1000, core.courseM);
+    near(Number(value(summary.get("K9"))) * 1000, expected.official_distance_m, .001);
+    assert.equal(record.calculation.correctedDistanceM, core.correctedDistanceM);
+    assert.equal(record.calculation.zoneDeductionM, 2_000);
+    assert.equal(formula(printed.get("U25")), "<f>Vyhodnoceni!K9</f>");
+    assert.equal(formula(printed.get("O5")), "<f>Údaje!F6</f>");
+    assert.equal(value(printed.get("O5")), undefined);
+    assert.equal(text(times.get("D18")), "VELKE PORICI");
+
+    // Reconstruct the relevant v4-3 formulas from the actual written workbook inputs.
+    const m = (row) => {
+      const literal = value(times.get("L" + row));
+      if (literal !== undefined) return Number(literal);
+      const clock = Math.round(Number(value(times.get("C" + row))) * 86400);
+      const key = "B" + new Date(clock * 1000).toISOString().slice(11, 19).replaceAll(":", "");
+      const line = sourceLines.find((line) => line.startsWith(key));
+      const indicated = Number(line.slice(25, 30));
+      const rows = Array.from({ length: 10 }, (_, i) =>
+        [Number(value(pairs.get("A" + (i + 4)))), Number(value(pairs.get("C" + (i + 4))))]);
+      let seg = rows.slice(0, -1).findLastIndex(([from]) => from <= indicated);
+      assert.ok(seg >= 0);
+      const [a, actualLow] = rows[seg];
+      const [b, y] = rows[seg + 1];
+      const x = seg ? actualLow : 0;
+      return x + (indicated - a) / (b - a) * (y - x);
+    };
+    near(m(13) - m(38), core.heightLossM);
+    near(m(53) - m(48), evaluation.statistics.gain.gainM);
+    near(m(8), record.events[8].heightM);
+    assert.equal(formula(summary.get("K7")), "<f>K5-K6</f>");
+    assert.equal(formula(summary.get("G7")), "<f>G5-G6</f>");
+    for (const row of rows) {
+      if (row === 28 || row === 33) continue;
+      if (!cal || row === 13 || row === 38) assert.notEqual(value(times.get("L" + row)), undefined);
+      else assert.equal(formula(times.get("L" + row)), "<f>Kalib.krivka!W" + row + "</f>");
+    }
+    const allowed = new Map([
+      [2, new Set([...allowedCells(2, !cal), "D13", "D18", "D23", "D38"])],
+      [3, allowedCells(3, !cal)],
+      [4, new Set(["K8", "K9", "C10", "G10", "K10"])],
+      [9, new Set(["C2", "C3", "B28", "B29", "B30", "B31", "B34", "D21", "D22", "D23",
+        "D24", "D25", "F22", "F23", "F24", "F25", ...Array.from({ length: 13 }, (_, i) => "F" + (i + 6))])],
+    ]);
+    for (const [path, originalPart] of Object.entries(pristine)) {
+      if (path === "xl/calcChain.xml") continue;
+      const sheet = Number(/^xl\/worksheets\/sheet(\d+)\.xml$/.exec(path)?.[1]);
+      if (sheet > 1) {
+        const oldXml = xml(pristine, path);
+        const newXml = xml(parts, path);
+        assert.equal(newXml.replace(cellMatch, ""), oldXml.replace(cellMatch, ""));
+        const before = cells(oldXml), after = cells(newXml);
+        assert.deepEqual([...after.keys()], [...before.keys()]);
+        for (const [address, old] of before) {
+          const cell = after.get(address);
+          if (cell.whole === old.whole) continue;
+          assert.equal(cell.attrs.replace(/ t="[^"]*"/, ""), old.attrs.replace(/ t="[^"]*"/, ""));
+          if (allowed.get(sheet)?.has(address)) continue;
+          assert.ok(formula(old), "změna hodnoty mimo mapování " + sheet + "!" + address);
+          assert.equal(cell.body, old.body.replace(/<v>[^<]*<\/v>/, ""));
+        }
+      } else if (!["[Content_Types].xml", "xl/workbook.xml", "xl/_rels/workbook.xml.rels",
+        "xl/sharedStrings.xml", "xl/charts/chart1.xml", sheetPath(1)].includes(path)) {
+        assert.deepEqual(parts[path], originalPart, path);
+      }
+    }
+  }
+});
+
+test("M5 odmítne jiné IGC, nesprávnou revizi kalibrace a nekompatibilní manifest", async () => {
+  const evaluation = evaluationFor(flight, { heightCorrectionMode: "pressure_calibrated", calibration });
+  await assert.rejects(exportEvaluationWorkbook({ ...m5Base, evaluation, calibration: null }), /přesnou revizi/);
+  await assert.rejects(exportEvaluationWorkbook({
+    ...m5Base, evaluation: { ...evaluation, igc: { ...evaluation.igc, sha256: "0".repeat(64) } }, calibration,
+  }), /jinému IGC/);
+  await assert.rejects(exportEvaluationWorkbook({
+    ...m5Base, evaluation, calibration, manifest: { ...m5Manifest, exportMappingVersion: "v4-3-4" },
+  }), /mapování/);
+  await assert.rejects(exportEvaluationWorkbook({
+    ...m5Base, evaluation, calibration, inputs: { ...m5Inputs, landing: m5Inputs.takeoff },
+  }), /Přistání musí následovat/);
+});
+
+test("M5 zachová důkaz směru cíle a nulovou kalibrovanou výšku běžného fixu", async () => {
+  const point = (lat, lon) => {
+    const code = (degrees, digits, positive, negative) => {
+      const minutes = Math.round(Math.abs(degrees) * 60_000);
+      return String(Math.floor(minutes / 60_000)).padStart(digits, "0") +
+        String(minutes % 60_000).padStart(5, "0") + (degrees < 0 ? negative : positive);
+    };
+    return code(lat, 2, "N", "S") + code(lon, 3, "E", "W");
+  };
+  const route = [[0, 0, "START"], [0, .03, "OB1"], [.03, .03, "OB2"], [.03, 0, "CIL"]];
+  const coordinates = [[0, 0, -.003, 400], [2, 0, -.002, 400], [5, 0, .002, 410], [15, -.001, .028, 420],
+    [25, .028, .031, 450], [35, .03, .002, 440], [40, .03, 0, 430], [41, .03, 0, 415], [44, .03, -.002, 400]];
+  const source = await parse([
+    "ALXVFAP", "HFDTE090525", "HFFTYFRTYPE:LXNAV,LX9050PF", "C090525070000000000000102", "C0000000N00000000E",
+    ...route.map(([lat, lon, name]) => "C" + point(lat, lon) + name), "C0000000N00000000E",
+    ...coordinates.map(([second, lat, lon, pressure]) =>
+      "B0800" + String(second).padStart(2, "0") + point(lat, lon) + "A" + String(pressure).padStart(5, "0") + "00800"),
+  ]);
+  const evaluation = evaluationFor(source, undefined, {
+    release: { fixIndex: 1, status: "manual_override", source: "user", note: "Test." },
+    endFixIndex: null, distanceOrigin: null, course: { turnpointOrder: [1, 2], startId: null, finishId: null },
+  });
+  const finish = evaluation.claims[0].course.selected.finish;
+  assert.equal(finish.evidence.representativeFix.fixIndex, 6);
+  assert.equal(finish.directionAfter.fixIndex, 8);
+  const input = { ...m5Base, flight: source, evaluation, calibration: null };
+  await assert.rejects(exportEvaluationWorkbook({
+    ...input, inputs: { takeoff: 0, landing: 6, administration: {} },
+  }), /Směr průletu cílem dokládá až fix v 08:00:44/);
+  const { record } = await exportEvaluationWorkbook({
+    ...input, inputs: { takeoff: 0, landing: 8, administration: {} },
+  });
+  assert.equal(record.events[38].directionAfter.fixIndex, 8);
+  assert.equal(record.events[43].representative.fixIndex, 8);
+
+  const offsetCalibration = ConfirmedCalibration.fromNumbers({
+    ref: { id: "nulový-etalon", revision: 1, sourceSha256: "a".repeat(64) }, serial: "FAP",
+    recorder: { manufacturer: "LXNAV", model: "LX9050PF", deviceId: "FAP" }, date: "2023-02-02", unit: "m",
+    rows: Array.from({ length: 10 }, (_, index) => ({ indicated: 400 + index * 100, etalon: index * 100 })),
+  });
+  const evaluated = evaluationFor(source, { heightCorrectionMode: "pressure_calibrated", calibration: offsetCalibration },
+    evaluation.selections);
+  const calibrated = await exportEvaluationWorkbook({ ...input, evaluation: evaluated, calibration: offsetCalibration,
+    inputs: { takeoff: 0, landing: 8, administration: {} } });
+  assert.equal(calibrated.record.events[3].heightM, 0);
+  assert.equal(calibrated.record.events[3].representative.pressureM, 400);
+  const parts = unzipSync(calibrated.workbook);
+  const times = cells(xml(parts, sheetPath(2)));
+  assert.equal(text(times.get("B3")), "VZLET · 0 m kor.");
+  assert.equal(formula(times.get("L3")), "<f>Kalib.krivka!W3</f>");
+  assert.equal(cells(xml(parts, sheetPath(3))).get("C4").body, "<v>0</v>");
+  for (const [sheet, cell, expected] of [
+    [5, "C4", '<f>CONCATENATE(Fixy!B3, " (Místo, GPS)")</f>'],
+    [6, "B3", "<f>Casy!B3</f>"],
+    [7, "B3", "<f>Casy!B3</f>"],
+    [10, "A52", "<f>Tabulky!C4</f>"],
+  ]) {
+    const target = cells(xml(parts, sheetPath(sheet))).get(cell);
+    assert.equal(formula(target), expected);
+    assert.equal(value(target), undefined);
+  }
+});

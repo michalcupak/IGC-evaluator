@@ -1,6 +1,6 @@
 # IGC Evaluator
 
-Milníky M0 a M1 poskytují audit podkladů a lokální TypeScriptové jádro s příkazovým výpisem. M2 přidává prototyp zápisu do kopie Excelové šablony v4-3. M3 přidává detekci událostí, vyhodnocení profilu Diamond Distance / 3TP a uložení samostatného JSON. M4 zpřístupňuje kontrolu letu a knihovnu kalibrací v prohlížeči. Úplný export pokrývá M5.
+Milníky M0 a M1 poskytují audit podkladů a lokální TypeScriptové jádro s příkazovým výpisem. M2 přidává prototyp zápisu do kopie Excelové šablony v4-3. M3 přidává detekci událostí, vyhodnocení profilu Diamond Distance / 3TP a uložení samostatného JSON. M4 zpřístupňuje kontrolu letu a knihovnu kalibrací v prohlížeči. M5 přidává export hodnocení do kopie přibalené šablony v4-3.
 
 ## Cíl
 
@@ -74,6 +74,12 @@ npm run test:e2e
 
 Testy prohlížeče používají sestavení z `npm run build`. `npm test` ověřuje jádro a sestavení, `npm run typecheck` kontroluje také typy rozhraní.
 
+## Export hodnocení do Excelu v M5
+
+Po vyhodnocení letu zvolte **Export do Excelu**. Z barogramu nebo podle indexu vyberte zaznamenané fixy vzletu a přistání a podle potřeby doplňte údaje pro formulář. **Stáhnout XLSX** vytvoří kopii v4-3 pro aktuální výškový režim. **Uložit hodnocení** uloží také vstupy a historii exportů včetně otisků a verzí.
+
+Mapování, podmínky přenosu a postup kontroly po úplném přepočtu v Microsoft Excelu jsou v `docs/M5.md`.
+
 ## Obsah zadání
 
 | Soubor | Účel |
@@ -92,6 +98,7 @@ Testy prohlížeče používají sestavení z `npm run build`. `npm test` ověř
 | `docs/M0_M1.md` | Audit podkladů, moduly, datový model a ověření M0/M1 |
 | `docs/M2.md` | Přibalená šablona, zápis do OOXML a postup kontroly v Excelu |
 | `docs/M3.md` | Vyhledávání událostí, výpočet Diamond Distance a samostatné hodnocení |
+| `docs/M5.md` | Export podporovaného profilu a postup kontroly v Microsoft Excelu |
 | `fixtures/expected-559vfap1.json` | Ověřená očekávaná data pro ukázkový let |
 | `fixtures/rules/sc3-2025-diamond-distance-559vfap1.json` | Vazba referenčního výsledku na konkrétní ustanovení SC3 2025 |
 | `fixtures/calibration-FAP-2023.json` | Ověřený přepis kalibrační tabulky |
