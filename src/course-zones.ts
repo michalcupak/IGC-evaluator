@@ -1,0 +1,310 @@
+import {
+  conflictingPositionTimes, fixReference, fractionTime, interpolatedEvidence, recordedEvidence,
+  type Heights, type PositionFix,
+} from "./flight-evidence.js";
+import { destinationWgs84, inverseWgs84, type Coordinates } from "./geodesy.js";
+import { diamondProfile as profile } from "./m3-rules.js";
+
+const radians = Math.PI / 180;
+const timeResolution = 1e-6;
+const boundaryToleranceM = 1e-6;
+// A conservative bound near the cut locus: π times the smallest meridional curvature radius of WGS84.
+const projectionLimitM = Math.PI * 6_335_439;
+
+function bearing(degrees: number) {
+  return ((degrees % 360) + 360) % 360;
+}
+
+interface Frame {
+  readonly center: Coordinates;
+  readonly forwardAzimuthDeg: number;
+}
+
+interface Vector {
+  readonly x: number;
+  readonly y: number;
+}
+
+function project(frame: Frame, coordinates: Coordinates): Vector {
+  const inverse = inverseWgs84(frame.center, coordinates);
+  const angle = (inverse.initialAzimuthDeg - frame.forwardAzimuthDeg) * radians;
+  return { x: inverse.distanceM * Math.cos(angle), y: inverse.distanceM * Math.sin(angle) };
+}
+
+function unproject(frame: Frame, { x, y }: Vector) {
+  return destinationWgs84(frame.center,
+    frame.forwardAzimuthDeg + Math.atan2(y, x) / radians, Math.hypot(x, y));
+}
+
+type ReviewReason = "gap_or_missing_fix" | "repeated_short_gap" | "conflicting_duplicate_position" | "projection_ambiguity";
+
+function segmentReview(
+  before: PositionFix, after: PositionFix, conflicts: ReadonlySet<number>, shortGapEnds: ReadonlySet<number>,
+) {
+  const reasons: ReviewReason[] = [];
+  const dt = after.time.elapsedSeconds - before.time.elapsedSeconds;
+  if (after.index !== before.index + 1 || dt > profile.gapReviewSeconds || dt < 0) {
+    reasons.push("gap_or_missing_fix");
+  }
+  if (conflicts.has(before.time.elapsedSeconds) || conflicts.has(after.time.elapsedSeconds)) {
+    reasons.push("conflicting_duplicate_position");
+  }
+  if (shortGapEnds.has(after.index)) reasons.push("repeated_short_gap");
+  return reasons;
+}
+
+function radiusOf(point: Vector) {
+  return Math.hypot(point.x, point.y);
+}
+
+function trackLength(before: PositionFix, after: PositionFix) {
+  return inverseWgs84(before.coordinates, after.coordinates).distanceM;
+}
+
+function canReachFiniteZone(
+  p: Vector, q: Vector, before: PositionFix, after: PositionFix, radiusM: number,
+) {
+  // If the segment reached the zone, each endpoint would be at most its path length to the point plus the radius.
+  return radiusOf(p) + radiusOf(q) <= trackLength(before, after) + 2 * (radiusM + boundaryToleranceM);
+}
+
+function sectorProjectionNeedsReview(p: Vector, q: Vector, before: PositionFix, after: PositionFix) {
+  const sum = radiusOf(p) + radiusOf(q);
+  // The triangle inequality bounds the greatest possible radius anywhere on the geodesic segment.
+  return sum >= projectionLimitM && sum + trackLength(before, after) >= 2 * projectionLimitM;
+}
+
+export function courseFrames(points: readonly [Coordinates, Coordinates, Coordinates, Coordinates]) {
+  const [start, first, second, finish] = points;
+  const legs = [inverseWgs84(start, first), inverseWgs84(first, second), inverseWgs84(second, finish)];
+  if (legs.some(({ distanceM }) => distanceM === 0)) return null;
+  const sectors = [
+    outsideBisector(legs[0]!.finalAzimuthDeg + 180, legs[1]!.initialAzimuthDeg),
+    outsideBisector(legs[1]!.finalAzimuthDeg + 180, legs[2]!.initialAzimuthDeg),
+  ];
+  if (sectors[0] === null || sectors[1] === null) return null;
+  return {
+    start: { center: start, forwardAzimuthDeg: bearing(legs[0]!.initialAzimuthDeg) },
+    finish: { center: finish, forwardAzimuthDeg: bearing(legs[2]!.finalAzimuthDeg) },
+    turns: [
+      { center: first, forwardAzimuthDeg: sectors[0]! },
+      { center: second, forwardAzimuthDeg: sectors[1]! },
+    ] as const,
+    legsM: legs.map(({ distanceM }) => distanceM),
+  };
+}
+
+function outsideBisector(towardPrevious: number, towardNext: number) {
+  const a = towardPrevious * radians;
+  const b = towardNext * radians;
+  const east = Math.sin(a) + Math.sin(b);
+  const north = Math.cos(a) + Math.cos(b);
+  return Math.hypot(east, north) < 1e-12 ? null : bearing(Math.atan2(east, north) / radians + 180);
+}
+
+function lineSide(x: number) {
+  return Math.abs(x) <= boundaryToleranceM ? 0 : Math.sign(x);
+}
+
+export function lineCrossings(
+  positions: readonly PositionFix[], frame: Frame, role: "start" | "finish", heights: Heights,
+  shortGapEnds: ReadonlySet<number> = new Set(),
+) {
+  const points = positions.map((fix) => project(frame, fix.coordinates));
+  const conflicts = conflictingPositionTimes(positions);
+  const zone = { ...frame, type: "line", lengthM: profile.lineLengthM } as const;
+  const candidates = [];
+  for (let i = 1; i < positions.length; i++) {
+    const p = points[i - 1]!;
+    const q = points[i]!;
+    const before = positions[i - 1]!;
+    const after = positions[i]!;
+    if (lineSide(p.x) !== -1 || lineSide(q.x) < 0 || after.time.elapsedSeconds <= before.time.elapsedSeconds) continue;
+    let directionAfter = null;
+    const reviewReasons = new Set(segmentReview(before, after, conflicts, shortGapEnds));
+    if (lineSide(q.x) === 0) {
+      let next = i + 1;
+      while (next < points.length && lineSide(points[next]!.x) === 0) next++;
+      if (next === points.length || lineSide(points[next]!.x) !== 1) continue;
+      if (points.slice(i, next).some(({ y }) => Math.abs(y) > profile.lineLengthM / 2 + boundaryToleranceM)) continue;
+      for (let j = i; j < next; j++) {
+        for (const reason of segmentReview(positions[j]!, positions[j + 1]!, conflicts, shortGapEnds)) {
+          reviewReasons.add(reason);
+        }
+      }
+      directionAfter = fixReference(positions[next]!);
+    }
+    const fraction = lineSide(q.x) === 0 ? 1 : -p.x / (q.x - p.x);
+    const crossTrackM = p.y + fraction * (q.y - p.y);
+    if (Math.abs(crossTrackM) > profile.lineLengthM / 2 + boundaryToleranceM) continue;
+    if (!canReachFiniteZone(p, q, before, after, profile.lineLengthM / 2)) continue;
+    candidates.push({
+      id: role + ":" + before.index + ":" + after.index,
+      role, zone, crossTrackM, needsReview: reviewReasons.size > 0, reviewReasons: [...reviewReasons], directionAfter,
+      evidence: interpolatedEvidence(before, after, fraction, heights, unproject(frame, { x: 0, y: crossTrackM })),
+      method: "forward_projected_line_intersection",
+      rules: profile.rules[role],
+    } as const);
+  }
+  return candidates;
+}
+
+type Interval = readonly [number, number];
+type ZoneKind = "sector" | "cylinder";
+
+function cylinderInterval(p: Vector, q: Vector): Interval | null {
+  const dx = q.x - p.x;
+  const dy = q.y - p.y;
+  const squaredLength = dx * dx + dy * dy;
+  const radiusM = profile.cylinderRadiusM + boundaryToleranceM;
+  if (squaredLength === 0) return Math.hypot(p.x, p.y) <= radiusM ? [0, 1] : null;
+  const t = -(p.x * dx + p.y * dy) / squaredLength;
+  const closestM = Math.hypot(p.x + t * dx, p.y + t * dy);
+  if (closestM > radiusM) return null;
+  const half = Math.sqrt((radiusM * radiusM - closestM * closestM) / squaredLength);
+  const from = Math.max(0, t - half);
+  const to = Math.min(1, t + half);
+  return from <= to ? [from, to] : null;
+}
+
+function sectorInterval(p: Vector, q: Vector): Interval | null {
+  const tangent = Math.tan(profile.sectorAngleDeg / 2 * radians);
+  // Clip against the two half planes of the outward sector.
+  let from = 0;
+  let to = 1;
+  for (const side of [-1, 1]) {
+    const a = p.x * tangent + side * p.y + boundaryToleranceM;
+    const b = q.x * tangent + side * q.y + boundaryToleranceM;
+    if (a < 0 && b < 0) return null;
+    if (a < 0) from = Math.max(from, a / (a - b));
+    if (b < 0) to = Math.min(to, a / (a - b));
+  }
+  return from <= to ? [from, to] : null;
+}
+
+interface Entry {
+  readonly before: PositionFix;
+  readonly after: PositionFix;
+  readonly start: number;
+  readonly end: number;
+}
+
+function entry(before: PositionFix, after: PositionFix, [start, end]: Interval): Entry {
+  return { before, after, start: fractionTime(before, after, start), end: fractionTime(before, after, end) };
+}
+
+export function observeTurnpoint(
+  positions: readonly PositionFix[], frame: Frame, shortGapEnds: ReadonlySet<number> = new Set(),
+) {
+  const projected = positions.map((fix) => ({ fix, vector: project(frame, fix.coordinates) }));
+  const conflicts = conflictingPositionTimes(positions);
+  const cylinder: Entry[] = [];
+  const sector: Entry[] = [];
+  const uncertain: (Entry & { kind: ZoneKind; reasons: ReviewReason[] })[] = [];
+  const uncertainFixes: { fix: PositionFix; kind: ZoneKind; reason: ReviewReason }[] = [];
+  for (const [i, { fix, vector }] of projected.entries()) {
+    const previous = projected[i - 1];
+    if (previous && fix.time.elapsedSeconds > previous.fix.time.elapsedSeconds) {
+      for (const [kind, interval] of [
+        ["cylinder", cylinderInterval(previous.vector, vector)],
+        ["sector", sectorInterval(previous.vector, vector)],
+      ] as const) {
+        if (!interval) continue;
+        if (kind === "cylinder" && !canReachFiniteZone(previous.vector, vector, previous.fix, fix, profile.cylinderRadiusM)) {
+          continue;
+        }
+        const segment = entry(previous.fix, fix, interval);
+        const reasons = segmentReview(previous.fix, fix, conflicts, shortGapEnds);
+        if (kind === "sector" && sectorProjectionNeedsReview(previous.vector, vector, previous.fix, fix)) {
+          reasons.push("projection_ambiguity");
+        }
+        if (reasons.length > 0) uncertain.push({ ...segment, kind, reasons });
+        else (kind === "cylinder" ? cylinder : sector).push(segment);
+      }
+    }
+    const recorded = entry(fix, fix, [0, 0]);
+    for (const [kind, inside] of [
+      ["cylinder", cylinderInterval(vector, vector)], ["sector", sectorInterval(vector, vector)],
+    ] as const) {
+      if (!inside) continue;
+      if (conflicts.has(fix.time.elapsedSeconds)) uncertainFixes.push({ fix, kind, reason: "conflicting_duplicate_position" });
+      else if (kind === "sector" && radiusOf(vector) >= projectionLimitM) {
+        uncertainFixes.push({ fix, kind, reason: "projection_ambiguity" });
+      } else (kind === "cylinder" ? cylinder : sector).push(recorded);
+    }
+  }
+  return { frame, projected, cylinder, sector, uncertain, uncertainFixes, conflicts };
+}
+
+export type TurnObservation = ReturnType<typeof observeTurnpoint>;
+export type TurnProof = { readonly kind: ZoneKind; readonly entry: Entry; readonly time: number };
+
+function firstEntry(entries: readonly Entry[], after: number, before: number) {
+  // Entries are ordered by end and start (one segment and its following fix).
+  let lo = 0;
+  let hi = entries.length;
+  const minimum = after + timeResolution;
+  while (lo < hi) {
+    const i = (lo + hi) >>> 1;
+    if (entries[i]!.end < minimum) lo = i + 1;
+    else hi = i;
+  }
+  const next = entries[lo];
+  return next && Math.max(next.start, minimum) < before
+    ? { entry: next, time: Math.max(next.start, minimum) } : null;
+}
+
+export function turnProof(observation: TurnObservation, after: number, before: number, kind?: ZoneKind): TurnProof | null {
+  const cylinder = kind === "sector" ? null : firstEntry(observation.cylinder, after, before);
+  const sector = kind === "cylinder" ? null : firstEntry(observation.sector, after, before);
+  if (sector && (!cylinder || sector.time <= cylinder.time)) return { ...sector, kind: "sector" };
+  return cylinder ? { ...cylinder, kind: "cylinder" } : null;
+}
+
+function turnEvidence(observation: TurnObservation, proof: TurnProof, heights: Heights) {
+  const { before, after } = proof.entry;
+  if (proof.time === before.time.elapsedSeconds) return recordedEvidence(before, heights);
+  if (proof.time === after.time.elapsedSeconds) return recordedEvidence(after, heights);
+  const fraction = (proof.time - before.time.elapsedSeconds) / (after.time.elapsedSeconds - before.time.elapsedSeconds);
+  const p = project(observation.frame, before.coordinates);
+  const q = project(observation.frame, after.coordinates);
+  return interpolatedEvidence(before, after, fraction, heights, unproject(observation.frame, {
+    x: p.x + (q.x - p.x) * fraction,
+    y: p.y + (q.y - p.y) * fraction,
+  }));
+}
+
+export function describeTurnpoint(
+  observation: TurnObservation, after: number, before: number, proof: TurnProof | null, heights: Heights,
+) {
+  const cylinder = turnProof(observation, after, before, "cylinder");
+  const sector = turnProof(observation, after, before, "sector");
+  const eligibleFixes = observation.projected.filter(({ fix }) =>
+    fix.time.elapsedSeconds > after && fix.time.elapsedSeconds < before && !observation.conflicts.has(fix.time.elapsedSeconds));
+  const firstCylinderFix = eligibleFixes.find(({ vector }) => cylinderInterval(vector, vector));
+  const firstSectorFix = eligibleFixes.find(({ vector }) => radiusOf(vector) < projectionLimitM && sectorInterval(vector, vector));
+  let closest: { fix: PositionFix; distanceM: number } | null = null;
+  for (const { fix, vector } of eligibleFixes) {
+    const distanceM = Math.hypot(vector.x, vector.y);
+    if (closest === null || distanceM < closest.distanceM) closest = { fix, distanceM };
+  }
+  return {
+    zone: { center: observation.frame.center, sectorAzimuthDeg: observation.frame.forwardAzimuthDeg,
+      sectorAngleDeg: profile.sectorAngleDeg, sectorRadiusM: null, cylinderRadiusM: profile.cylinderRadiusM },
+    window: { afterElapsedSeconds: after, beforeElapsedSeconds: before },
+    selectedZone: proof?.kind ?? null,
+    selected: proof && turnEvidence(observation, proof, heights),
+    firstCylinderEntry: cylinder && turnEvidence(observation, cylinder, heights),
+    firstSectorEntry: sector && turnEvidence(observation, sector, heights),
+    firstCylinderFix: firstCylinderFix ? recordedEvidence(firstCylinderFix.fix, heights) : null,
+    firstSectorFix: firstSectorFix ? recordedEvidence(firstSectorFix.fix, heights) : null,
+    closestFix: closest ? { ...recordedEvidence(closest.fix, heights), distanceM: closest.distanceM } : null,
+    uncertainSegments: observation.uncertain.filter((gap) => gap.end > after && gap.start < before)
+      .map((gap) => ({ zone: gap.kind, reasons: gap.reasons, before: fixReference(gap.before), after: fixReference(gap.after) })),
+    uncertainFixes: observation.uncertainFixes.filter(({ fix }) =>
+      fix.time.elapsedSeconds > after && fix.time.elapsedSeconds < before)
+      .map(({ fix, kind, reason }) => ({ zone: kind, reason, evidence: recordedEvidence(fix, heights) })),
+    rules: profile.rules.turnpoint,
+    method: "recorded_fix_or_projected_segment",
+  };
+}

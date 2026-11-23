@@ -57,6 +57,9 @@ Cílový rozsah zahrnuje v M4 import kalibračních skenů podle `docs/CALIBRATI
 
 - Ověř doménovou logiku referenčními a cílenými hraničními testy; netestuj pouze kopii vlastní implementace.
 - Při změně exportu ověř zachování XLSX a odděl test souboru od skutečného přepočtu a tisku v Excelu.
+- Po dokončení většího bloku změn, například milníku, automaticky spusť nezávislou revizi celého bloku. Každou revizi zadej samostatnému agentovi, který se nepodílel na implementaci ani opravách bloku.
+- Pokud revize neprojde a zbývá další pokus, oprav zjištěné nedostatky a spusť novou nezávislou revizi upraveného bloku. Pro jeden blok spusť nejvýše čtyři revize celkem včetně první.
+- Pokud neprojde ani čtvrtá revize, cyklus ukonči. Uživateli výslovně sděl, že změny revizemi neprošly, a uveď zbývající zjištění.
 - Uveď, co je implementováno, jak bylo ověřeno a co zůstává neověřené. Nepiš, že test prošel, pokud se nespustil.
 - Po vytvoření npm projektu doplň skutečně fungující příkazy pro spuštění, testy, kontrolu typů a build do README. Nevydávej plánované příkazy za již existující.
 - Produkční publikování a změny účtů nejsou součástí tohoto zadání. Lokální implementaci, opravy a ověření zadaného milníku dokonči bez zbytečných přerušení.

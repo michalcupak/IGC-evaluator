@@ -1,6 +1,6 @@
 # IGC Evaluator
 
-Milníky M0 a M1 poskytují audit podkladů a lokální TypeScriptové jádro s příkazovým výpisem. Výpis obsahuje identitu záznamu, počty a diagnostiku fixů, původní deklaraci, délky jejích ramen na WGS84 a výšky předem vybraných referenčních fixů. M2 přidává prototyp zápisu do kopie Excelové šablony v4-3. Další milníky popisují vyhledávání událostí, kontrolní rozhraní, ověření pravidel a úplný export.
+Milníky M0 a M1 poskytují audit podkladů a lokální TypeScriptové jádro s příkazovým výpisem. M2 přidává prototyp zápisu do kopie Excelové šablony v4-3. M3 přidává detekci událostí, vyhodnocení profilu Diamond Distance / 3TP a uložení samostatného JSON. Kontrolní rozhraní a úplný export pokrývají další milníky.
 
 ## Cíl
 
@@ -40,6 +40,16 @@ npm run export:prototype -- --mode pressure_calibrated --out-dir output/m2-calib
 
 Sestavení připraví šablonu a manifest do `dist/assets/`. Každý příkaz vytvoří `prototyp-v4-3.xlsx` a `export.json` s verzemi, použitým výškovým režimem a původem zapsaných výšek. [Postup kontroly v Excelu](docs/M2.md#opakování-kontroly-v-excelu)
 
+## Vyhodnocení Diamond Distance v M3
+
+```sh
+npm run evaluate -- --reference --origin release --write output/m3-raw.json
+npm run evaluate -- --reference --origin release --mode pressure_calibrated \
+  --calibration fixtures/calibration-FAP-2023.json --write output/m3-calibrated.json
+```
+
+Příkaz pro příklad načte ruční referenční vypnutí. VBT, oba otočné body a KBT určí z IGC. Výpočet v JSON zahrnuje použitou sadu pravidel, důkazy, srážky a stav kontrol. [Volby, nové revize a ověření pravidel](docs/M3.md)
+
 ## Obsah zadání
 
 | Soubor | Účel |
@@ -57,6 +67,7 @@ Sestavení připraví šablonu a manifest do `dist/assets/`. Každý příkaz vy
 | `docs/FIRST_TASK.md` | Úvodní zadání pro Codex |
 | `docs/M0_M1.md` | Audit podkladů, moduly, datový model a ověření M0/M1 |
 | `docs/M2.md` | Přibalená šablona, zápis do OOXML a postup kontroly v Excelu |
+| `docs/M3.md` | Vyhledávání událostí, výpočet Diamond Distance a samostatné hodnocení |
 | `fixtures/expected-559vfap1.json` | Ověřená očekávaná data pro ukázkový let |
 | `fixtures/rules/sc3-2025-diamond-distance-559vfap1.json` | Vazba referenčního výsledku na konkrétní ustanovení SC3 2025 |
 | `fixtures/calibration-FAP-2023.json` | Ověřený přepis kalibrační tabulky |
