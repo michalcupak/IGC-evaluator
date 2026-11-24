@@ -18,7 +18,7 @@ Přesné SHA-256 a očekávané cesty jsou v `../references/rules/registry.json`
 
 SC3 1.0.1c výslovně označuje Annex C jako nenormativní. Při rozdílu se vychází z normativního ustanovení, nikoli ze zjednodušeného nadpisu příručky. Například SC3 2.4.4 rozlišuje vzdálenost **více než 100 km** a **100 km nebo méně**; nadpis Annex C 3.1 „less than 100 km“ nesmí způsobit chybu přesně na hranici.
 
-General Section, technická specifikace IGC a schvalovací dokument konkrétního loggeru nebyly v této trojici poskytnuty. Tento audit nenahrazuje příslušné formální či přístrojové kontroly. Oficiální webové kopie stejného názvu byly dohledány; průběžná záruka nejnovějšího vydání z toho neplyne. Při novém hodnocení platí kontrola aktuálnosti podle `RULES_SOURCES.md`.
+General Section, technická specifikace IGC a schvalovací dokument konkrétního loggeru nebyly v této trojici poskytnuty. Jejich využití pro formální a přístrojové kontroly popisuje `RULES_SOURCES.md`. Při tomto auditu byly dohledány oficiální webové kopie uvedených vydání.
 
 ## 2. Přesný první profil
 
@@ -26,7 +26,7 @@ General Section, technická specifikace IGC a schvalovací dokument konkrétníh
 - Typ trati: **3TP Distance**, SC3 1.4.2f, zde dva deklarované OB. Tento typ obecně připouští jeden až tři deklarované OB v libovolném pořadí; název neznamená povinnost použít právě tři.
 - Referenční varianta: start LKCM BARAKY, OB VELKE PORICI, OB JABLUNKOV, cíl MEDLANKY; start a cíl prokazované průletem páskami.
 - Start a cíl nemají stejné souřadnice. Podle SC3 1.2.11 to není uzavřená trať; z této varianty nevyvozovat automaticky diamantový cíl ani trojúhelníkový rekord.
-- Znění pravidel se vybírá podle `latest_at_evaluation`. Datum letu zůstává zachováno pro podmínky, které jej výslovně používají.
+- Výpočet používá vydání podporovaná jádrem. Datum letu zůstává zachováno pro podmínky, které jej výslovně používají.
 
 MVP podporuje tuto dvoubodovou variantu a uživatelem zvolené přípustné pořadí. Nemusí hned optimalizovat všechny varianty trati. Nepodporovaná jiná legální varianta se označí jako nepodporovaná, nikoli jako neplatná.
 

@@ -4,20 +4,18 @@ import { dirname } from "node:path";
 import { parseArgs } from "node:util";
 import { ConfirmedCalibration } from "./calibration.js";
 import { calibrationFromRecord, readCalibrationRecord } from "./calibration-record.js";
-import { readEvaluationArchive, validateRulesCheck, validIndex } from "./evaluation-archive.js";
+import { readEvaluationArchive, validIndex } from "./evaluation-archive.js";
 import type { TurnpointOrder } from "./diamond-course.js";
-import { evaluateDiamondFlight, type ReleaseSelection } from "./evaluation.js";
+import { evaluateDiamondFlight, evaluationCoreVersion, type ReleaseSelection } from "./evaluation.js";
 import type { DistanceOrigin } from "./flight-analysis.js";
 import { isPositionFix } from "./flight-evidence.js";
 import { importIgc, type ImportedIgc } from "./igc.js";
-import { ruleDocuments, type LocalRuleFiles } from "./m3-rules.js";
 import type { PerformanceSelections } from "./performances.js";
 import type { HeightSelection } from "./pressure.js";
 import { sha256Hex } from "./sha256.js";
 
 const referenceIgc = new URL("../references/flight/559vfap1.igc", import.meta.url);
 const referenceFixture = new URL("../fixtures/expected-559vfap1.json", import.meta.url);
-const coreVersion = "m6-10";
 
 function indexArgument(text: string, flag: string) {
   const value = Number(text);
@@ -47,23 +45,12 @@ async function referenceChoices(flight: ImportedIgc) {
   return { release: find("release"), end: find("landing") };
 }
 
-async function localRules(): Promise<LocalRuleFiles> {
-  const results = await Promise.all(ruleDocuments.map(async ({ id, file }) => {
-    try {
-      return [id, await sha256Hex(await readFile(new URL("../references/rules/" + file, import.meta.url)))] as const;
-    } catch {
-      return [id, undefined] as const;
-    }
-  }));
-  return Object.fromEntries(results);
-}
-
 const usage = [
   "Referenční let: npm run evaluate -- --reference --origin release --write output/m3.json",
   "Vlastní let: npm run evaluate -- --igc LET --release-fix INDEX [--end-fix INDEX]",
   "Volby: --confirm-release-fix INDEX --origin release|declared_start|fix:INDEX|none",
   "       --turnpoint-order 1,2|2,1 --start ID|auto --finish ID|auto",
-  "       --mode pressure_raw|pressure_calibrated --calibration JSON --rules-check JSON",
+  "       --mode pressure_raw|pressure_calibrated --calibration JSON",
   "       --roll-fix INDEX|none --landing-fix INDEX|none --silver-gold-height pressure|gnss-pr",
   "       --performance-finish gold_distance|diamond_distance|diploma:INDEX|none (opakovatelná volba)",
   "Archiv: --open JSON. Nová revize: --previous JSON --write NOVY_JSON. V obou případech přiložte IGC.",
@@ -77,7 +64,7 @@ export async function runEvaluationCommand(args: string[]) {
       "release-fix": { type: "string" }, "confirm-release-fix": { type: "string" },
       "end-fix": { type: "string" }, origin: { type: "string" }, "turnpoint-order": { type: "string" },
       start: { type: "string" }, finish: { type: "string" }, mode: { type: "string" },
-      calibration: { type: "string" }, "rules-check": { type: "string" },
+      calibration: { type: "string" },
       "roll-fix": { type: "string" }, "landing-fix": { type: "string" }, "silver-gold-height": { type: "string" },
       "performance-finish": { type: "string", multiple: true },
       write: { type: "string" }, open: { type: "string" }, previous: { type: "string" },
@@ -167,15 +154,11 @@ export async function runEvaluationCommand(args: string[]) {
       : ConfirmedCalibration.fromVerifiedJson(data, oldRef?.id === id ? oldRef : { id, revision: 1 });
     heightSelection = { heightCorrectionMode: "pressure_calibrated", calibration };
   }
-  const [localRuleFiles, rulesCheck] = await Promise.all([
-    localRules(),
-    values["rules-check"] ? readFile(values["rules-check"], "utf8").then((text) => validateRulesCheck(JSON.parse(text))) : undefined,
-  ]);
   const result = evaluateDiamondFlight(flight, {
-    id: previous?.id ?? randomUUID(), evaluationAsOf: new Date().toISOString(), coreVersion, previous,
+    id: previous?.id ?? randomUUID(), evaluationAsOf: new Date().toISOString(), coreVersion: evaluationCoreVersion, previous,
     selections: { release, endFixIndex, distanceOrigin, course: { turnpointOrder, startId, finishId },
       ...(performances ? { performances } : {}) },
-    heightSelection, localRuleFiles, rulesCheck,
+    heightSelection,
   });
   const json = JSON.stringify(result, null, 2);
   if (values.write) {

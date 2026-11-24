@@ -2,7 +2,7 @@
 
 Katalog a výpočetní požadavky M6. Rekordy, soutěže a optimalizace volných rekordních tratí jsou mimo rozsah.
 
-Zdroje: `SC3-2025`, metodický `SC3C-2024a`; cesty a identity v `../references/rules/registry.json`. Strany jsou fyzické strany PDF. Platí `latest_at_evaluation` a aktualizace podle `RULES_SOURCES.md`.
+Přehled používá `SC3-2025`, `SC3B-AL15` a metodický `SC3C-2024a`. Cesty a identity jsou v `../references/rules/registry.json`. Strany jsou fyzické strany PDF. Aktualizaci vydání popisuje `RULES_SOURCES.md`.
 
 ## 1. Katalog podmínek
 
@@ -74,4 +74,4 @@ V souvislém úseku s kadencí 20 s lze chybu vyvolat posloupností `A(T)`, `V(T
 - Při změně cílového fixu se mohou změnit orientace pásky a sektorů. Pro tuto geometrii se automaticky prověřuje omezený výběr fixů podle délky, srážek a dosažených zón. U 3TP se proměnlivý cíl zkouší v každém pořadí celé deklarace. Podmnožiny deklarovaných OB se zkoušejí s deklarovaným cílem. Pro zlatou vzdálenost, diamant na vzdálenost a diplom lze doplnit vlastní cílový fix. Hledání neřeší samostatný cíl se známou výškou místa dosednutí ani interpretaci záznamu pohonu. U delších vzdáleností se proto nevyvozuje celkové nesplnění ani nejvyšší možný stupeň diplomu.
 - Pokud sousední ramena neurčují osu sektoru, lze použít válec s příslušnou srážkou. Geometrie s ramenem nulové délky zůstává v přehledu uvedena jako nepodporovaná varianta.
 - Pro každou prokázanou pásku se ukládá nejlépe vycházející návazná kombinace startu a cíle. U průletu potvrzeného až za páskou je k dispozici také následný fix dokládající směr. Pro pásky a zóny se sousednost posuzuje v polohové stopě. Neplatnou časovou duplicitu lze překročit, pokud její čas spadá na jeden z krajních polohových fixů. Záznam v dalším, polohově nepokrytém čase ponechá průlet k posouzení. Původní indexy a řádky krajních fixů se uchovají. Přehled zpřístupňuje i silnější číselný kandidát, který čeká na doplnění kontinuity.
-- Výsledek odkazuje na konkrétní vydání dokumentů v uloženém hodnocení. Bez aktuální verifikace sady zůstává číselný výsledek podmíněný. Přepočítané hodnocení ukládá všechny nároky s důkazy a rozsahem do pole `performances`. Varianta pro Excel zůstává v původním poli `claims` pro kompatibilitu již uložených hodnocení a mapování v4-3.
+- Výsledek uvádí konkrétní vydání dokumentů použitá ve výpočtu. Přepočítané hodnocení ukládá všechny nároky s důkazy a rozsahem do pole `performances`. Varianta pro Excel zůstává v původním poli `claims` pro kompatibilitu již uložených hodnocení a mapování v4-3.

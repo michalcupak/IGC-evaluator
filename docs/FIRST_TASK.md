@@ -6,7 +6,7 @@ Korekce výšek je volitelná: nové hodnocení začíná v pressure_raw bez pov
 
 Dodaná pravidla byla posouzena v docs/FAI_RULES_REVIEW.md. Uživatel PDF vkládá ručně do references/rules/; jejich přesné názvy a SHA-256 jsou v references/rules/registry.json. První profil je Diamond Distance / 3TP Distance se dvěma OB. Při parseru rozliš původní C-deklaraci a pozdější L-komentáře. Ověření konkrétních sportovních pravidel a souvisejících stavů patří do M3, matematický základ nyní dokonči samostatně.
 
-Další vzorové lety najdeš v references/cases/ podle docs/SAMPLE_CASES.md. Zaregistruj dodané případy a jejich vazby; očekávaná data odvozuj odděleně od původních souborů. Projekt používá nejnovější účinná pravidla k okamžiku hodnocení bez ohledu na datum letu (`latest_at_evaluation`). Starý vyplněný Excel není závazným očekáváním sportovního výsledku podle nové verze pravidel.
+Další vzorové lety najdeš v references/cases/ podle docs/SAMPLE_CASES.md. Zaregistruj dodané případy a jejich vazby; očekávaná data odvozuj odděleně od původních souborů. Aktuální postup výběru vydání pravidel popisuje `docs/RULES_SOURCES.md`. Starý vyplněný Excel není závazným očekáváním sportovního výsledku podle nové verze pravidel.
 
 Vyvíjíme lokální aplikaci pro vyhodnocení plachtařského letu z IGC s kontrolou bodů a exportem do kopie existující excelové šablony. Originální IGC se nesmí nikdy změnit. Trvalé hodnocení má být oddělené od IGC i Excelu.
 

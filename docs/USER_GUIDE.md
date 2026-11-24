@@ -1,0 +1,68 @@
+# Uživatelská příručka IGC Evaluatoru
+
+V aplikaci vyberete body letu, prohlédnete důkazy pro jednotlivé výkony a uložíte hodnocení jako JSON. Pro podporovanou trať můžete vytvořit také sešit Excelu. Původní IGC uchovejte společně s hodnocením pro pozdější otevření.
+
+## Spuštění aplikace
+
+Použijte Node.js 24 nebo novější a otevřete terminál v kořeni projektu. Při první instalaci spusťte `npm ci`. Aplikaci sestavíte a spustíte těmito příkazy.
+
+```sh
+npm run build
+npm run preview
+```
+
+Otevřete v prohlížeči místní adresu z terminálu. Aplikace zpracovává let a kalibrační dokumenty lokálně.
+
+## Vyhodnocení letu
+
+### Načtení IGC
+
+V části **Hodnocení letu** klikněte na **Vybrat IGC** nebo přetáhněte soubor do okna. Zkontrolujte datum a identitu loggeru. Předletovou deklaraci a diagnostiku najdete v části **Zdroj a důkazy**. Časy v aplikaci jsou v UTC.
+
+### Výškový režim a pravidla
+
+Nové hodnocení používá původní tlakové výšky. Chcete-li počítat s kalibrovanými výškami, vyberte potvrzenou kalibraci pro daný logger a zapněte **Použít kalibrační korekci výšek**. Použitelnost kalibrace uvidíte v dokladech každého nároku. Pro stříbro a zlato je v **Přehledu výkonů** samostatná volba výšek GNSS ze schváleného polohového zapisovače bez použitelné barometrické výšky.
+
+Výpočet automaticky použije vydání pravidel podporovaná verzí aplikace. Jejich označení vidíte v souhrnu **Použitá pravidla**. Přesná vydání jsou v části **Zdroj a důkazy → Dokumenty a věcné kontroly** a v uloženém hodnocení. [Podklady pro pravidla](RULES_SOURCES.md)
+
+### Vypnutí, konec úseku a rozjezd
+
+1. V části **Vypnutí a úsek** klikněte na čas návrhu vypnutí a prohlédněte si jeho okolí na mapě a barogramu. Správný návrh vyberte tlačítkem **Potvrdit**. Při ruční volbě označte fix na barogramu a v části **Vybraný bod** stiskněte **Nastavit vypnutí**.
+2. Na barogramu vyberte poslední fix bezmotorového úseku a použijte **Konec úseku zde**. Skutečné přistání označte tlačítkem **Přistání zde**. Při zadání obou bodů končí přehled výkonů u dřívějšího z nich. Bez obou voleb pracovní výpočet pokračuje k poslednímu časovanému fixu.
+3. Pro stříbrnou vzdálenost vyberte na barogramu skutečný začátek rozjezdu. V **Přehledu výkonů** klikněte na **Začátek rozjezdu ve vybraném fixu**. Pro tento nárok se posuzuje vzdálenost od rozjezdu i od vypnutí.
+
+Šipkami pod barogramem přejdete na sousední fix. **Vybraný bod** ukazuje čas, výšky a původní řádek IGC. U interpolovaného průletu ukazuje oba krajní řádky. Ruční body, jako je vypnutí nebo přistání, vybírejte ze zaznamenaných fixů.
+
+### Přehled výkonů a důkazy
+
+V části **Přehled výkonů** rozbalte nárok, který vás zajímá. Porovnejte požadavek, zjištěnou hodnotu a srážky. Kliknutím na důkaz přiblížíte mapu a barogram. U vzdálenostní varianty můžete použít také **Zobrazit trať na mapě**. Jednotlivé nároky mohou používat odlišné body téhož letu.
+
+V části **Rozsah hledání a varianty** zjistíte, co aplikace prověřila. Při stavu „Nerozhodnuto“ si přečtěte uvedený důvod a případné chybějící doklady. V části **Formální doklady** najdete stav podpisu, pohonu, kontinuity a dalších podmínek. „Výpočtem splněno“ vyjadřuje výpočtový výsledek. Formální uznání nároku se posuzuje samostatně. Známé omezení u specifického pořadí duplicit a výsledný vliv na kontrolu vytrvalosti jsou popsány v [dokumentaci M6](MULTI_PERFORMANCE.md#známé-omezení-kontroly-úplnosti).
+
+## Přidání kalibrace
+
+1. Na kartě **Kalibrace** zvolte **Načíst PDF nebo obrázek**, **Ruční přepis** nebo **Načíst JSON** pro obnovení uložené kalibrace.
+2. U PDF nebo obrázku podle potřeby použijte **Otočit o 90°** nebo **Vybrat výřez tabulky**. Tlačítko **Přečíst tabulku** nebo **Přečíst výřez** připraví návrh přepisu. U vícestránkové tabulky přečtěte postupně všechny stránky.
+3. Porovnejte přepis s originálem. Zkontrolujte logger, datum, jednotky, význam sloupců a všechny hodnoty. Vyplňte **Potvrdil(a)**, zaškrtněte potvrzení kontroly a použijte **Potvrdit a uložit**.
+4. Vraťte se do **Hodnocení letu**, vyberte uloženou revizi a zapněte korekci. Tlačítkem **Záloha JSON** v knihovně si můžete uložit přepis pro obnovení na jiném zařízení.
+
+## Export do Excelu
+
+Excel používá **Diamant na vzdálenost / 3TP se dvěma otočnými body a dvěma páskami** z panelu **Hodnocená trať**. Přehled všech nároků je součástí JSON hodnocení.
+
+1. V panelu **Hodnocená trať** zkontrolujte pořadí otočných bodů, startovní a cílový průlet.
+2. Označte zaznamenané fixy skutečného vzletu a přistání. Použijte **Vzlet pro Excel** a **Přistání zde** u vybraného bodu nebo vyplňte jejich indexy v panelu **Export do Excelu**.
+3. V části **Údaje pro formulář** vyplňte dostupné údaje a zvolte **Stáhnout XLSX**. Aplikace vytvoří kopii přibalené šablony v4-3 v aktuálním výškovém režimu.
+4. Po stažení sešitu použijte **Uložit hodnocení**, aby JSON obsahoval i záznam exportu. Postup kontroly přepočtu a tisku je v [návodu k exportu](M5.md#kontrola-v-microsoft-excelu).
+
+Při zamítnutí exportu zkontrolujte vstupy a omezení šablony podle hlášení. Výpočet i uložení hodnocení zůstávají dostupné.
+
+## Uložení a obnovení práce
+
+Použijte **Uložit hodnocení**. Stažený JSON obsahuje výsledek, vybrané body, výškový režim, doklady a případnou historii exportu. Uchovejte ho spolu s původním IGC a zálohou použité kalibrace, pokud jste ji použili.
+
+Chcete-li se k letu vrátit, načtěte stejný původní IGC a pak vyberte JSON tlačítkem **Otevřít hodnocení**. Aplikace ověří otisk IGC a zobrazí uloženou revizi s jejími výsledky. Změna hodnocených bodů nebo výškového režimu vytvoří novou revizi. Pokud chybí použitá kalibrace, obnovte příslušnou revizi z knihovny nebo výslovně zvolte jiný výškový režim před přepočtem.
+
+## První průchod na ukázkovém letu
+
+Načtěte `references/flight/559vfap1.igc` a použijte referenční časy v UTC. Vzlet je v **08:55:59**, vypnutí v **08:59:18** a přistání v **15:23:13**. Pro ukázkový export použijte přistání také jako konec úseku. S kalibrací můžete průchod zopakovat po ověření přepisu `references/flight/calibration-FAP-2023.pdf`. Podrobnosti a referenční hodnoty sešitu jsou v [kontrole ukázkového exportu](M5.md#kontrola-v-microsoft-excelu).

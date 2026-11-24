@@ -7,11 +7,12 @@ import { fileURLToPath } from "node:url";
 import { ConfirmedCalibration } from "../dist/calibration.js";
 import { lineCrossings, observeTurnpoint, describeTurnpoint, turnProof } from "../dist/course-zones.js";
 import { evaluateDiamondFlight } from "../dist/evaluation.js";
+import { readEvaluationArchive } from "../dist/evaluation-archive.js";
 import { runEvaluationCommand } from "../dist/evaluate-cli.js";
 import { gapSummary, positionGapTimes } from "../dist/flight-analysis.js";
 import { coveredDuplicatePositionEnds, interpolatedEvidence, isPositionFix } from "../dist/flight-evidence.js";
 import { importIgc } from "../dist/igc.js";
-import { diamondDistance, ruleDocuments, rulesAtEvaluation } from "../dist/m3-rules.js";
+import { diamondDistance } from "../dist/m3-rules.js";
 import { pressureHeights } from "../dist/pressure.js";
 
 const root = new URL("../", import.meta.url);
@@ -72,12 +73,12 @@ test("referenční let nezávisle najde VBT, OB a KBT a spočítá podmíněnou 
   assert.equal(claim.calculation.zoneDeductionM, scoring.expected.zone_deduction_m);
   assert.equal(claim.calculation.heightLossDeductionM, scoring.expected.height_loss_deduction_m);
   assert.equal(claim.calculation.numericalDistanceConditionMet, true);
-  assert.equal(claim.calculationStatus, "local_rules_only");
+  assert.equal(claim.calculationStatus, "conditional");
   assert.equal(claim.satisfaction, "undetermined");
   assert.equal(claim.evidence.signature.status, "not_performed");
   assert.equal(claim.evidence.calibration.status, "applied_certificate_not_verified");
   assert.equal(claim.evidence.formalAcceptance, "not_determined");
-  assert.equal(result.rules.policy, "latest_at_evaluation");
+  assert.equal(result.rules.policy, "implemented_editions");
 
   assert.deepEqual(result.statistics.heights.maximum.map(({ clockUtc }) => clockUtc),
     independent.maximum_pressure_height.all_equal_fix_times);
@@ -390,75 +391,17 @@ test("průlet přes kalibrační uzel interpoluje výšky už přepočtených fi
   assert.equal(proof.pressureRawM, 500);
 });
 
-test("ověření pravidel rozlišuje účinnost, nedostupnou sadu a nové vydání", () => {
-  const documents = ruleDocuments.map(({ id, sha256 }) => ({ id, sha256 }));
-  const files = Object.fromEntries(documents.map(({ id, sha256 }) => [id, sha256]));
-  const matching = { checkedAt: "2026-11-22T14:00:00Z", source: "https://www.fai.org/page/documents-0", documents };
-  assert.equal(rulesAtEvaluation(time, files).status, "freshness_unverified");
-  assert.equal(rulesAtEvaluation(time, files, matching).status, "verified_current");
-  assert.equal(rulesAtEvaluation(time, {}, matching).status, "implementation_pending");
-  assert.equal(rulesAtEvaluation(time, files, { ...matching, checkedAt: "2026-11-21T14:00:00Z" }).status,
-    "freshness_unverified");
-  assert.equal(rulesAtEvaluation(time, files, {
-    ...matching, documents: [{ ...documents[0], sha256: "b".repeat(64) }, ...documents.slice(1)],
-  }).status, "update_required");
-  const conflicting = { ...matching, documents: [{ ...documents[0], sha256: "b".repeat(64) }, ...documents.slice(1)] };
-  assert.equal(rulesAtEvaluation("2026-11-23T01:00:00Z", files, conflicting).status, "update_required");
-  assert.equal(rulesAtEvaluation("2026-11-21T23:59:59Z", files, conflicting).status, "freshness_unverified");
-});
-
-test("nová revize zachová poslední kontrolu pravidel bez potvrzení aktuálnosti", async () => {
+test("použitá vydání pravidel nezávisí na dni nového hodnocení", async () => {
   const flight = await synthetic([igcFix("080000", 49, 16)]);
-  const documents = ruleDocuments.map(({ id, sha256 }) => ({ id, sha256 }));
-  const localRuleFiles = Object.fromEntries(documents.map(({ id, sha256 }) => [id, sha256]));
-  const check = { checkedAt: "2026-11-22T14:00:00Z", source: "https://www.fai.org/page/documents-0", documents };
-  const first = evaluateDiamondFlight(flight, input({ localRuleFiles, rulesCheck: check }));
-  assert.equal(first.rules.status, "verified_current");
-  for (const evaluationAsOf of ["2026-11-22T16:00:00Z", "2026-11-23T08:00:00Z"]) {
-    const next = evaluateDiamondFlight(flight, input({ localRuleFiles, evaluationAsOf, previous: first }));
-    assert.equal(next.rules.status, "freshness_unverified");
-    assert.equal(next.rules.checkOrigin, "previous_evaluation");
-    assert.equal(next.rules.rulesCheckedAt, check.checkedAt);
-    assert.equal(next.rules.source, check.source);
-    assert.deepEqual(next.rules.checkedDocuments, documents);
-  }
-});
-
-test("budoucí datum kontroly pravidel se neukládá ani nepřebírá ze starého archivu", async () => {
-  const flight = await synthetic([igcFix("080000", 49, 16)]);
-  const documents = ruleDocuments.map(({ id, sha256 }) => ({ id, sha256 }));
-  const localRuleFiles = Object.fromEntries(documents.map(({ id, sha256 }) => [id, sha256]));
-  const check = { checkedAt: "2026-11-22T16:00:00Z", source: "https://www.fai.org/page/documents-0", documents };
-  const first = evaluateDiamondFlight(flight, input({ localRuleFiles, rulesCheck: check }));
-  assert.equal(first.rules.status, "freshness_unverified");
-  assert.equal(first.rules.rulesCheckedAt, null);
-  assert.equal(first.rules.source, null);
-  assert.equal(first.rules.checkOrigin, null);
-  assert.deepEqual(first.rules.checkedDocuments, []);
-
-  const legacy = { ...first, rules: { ...first.rules, rulesCheckedAt: check.checkedAt, source: check.source,
-    checkOrigin: "this_evaluation", method: "manual", checkedDocuments: documents } };
-  const validCheck = { ...check, checkedAt: "2026-11-22T14:30:00Z" };
-  const next = evaluateDiamondFlight(flight, input({
-    evaluationAsOf: "2026-11-22T15:30:00Z", localRuleFiles, rulesCheck: validCheck, previous: legacy,
-  }));
-  assert.equal(next.rules.status, "verified_current");
-  assert.equal(next.rules.rulesCheckedAt, validCheck.checkedAt);
-  assert.equal(next.rules.checkOrigin, "this_evaluation");
-
-  const later = evaluateDiamondFlight(flight, input({
-    evaluationAsOf: "2026-11-22T17:00:00Z", localRuleFiles, previous: legacy,
-  }));
-  assert.equal(later.rules.status, "freshness_unverified");
-  assert.equal(later.rules.rulesCheckedAt, null);
-  assert.equal(legacy.rules.rulesCheckedAt, check.checkedAt);
-
-  const keepValid = evaluateDiamondFlight(flight, input({
-    evaluationAsOf: "2026-11-22T15:45:00Z", localRuleFiles, rulesCheck: check, previous: next,
-  }));
-  assert.equal(keepValid.rules.status, "freshness_unverified");
-  assert.equal(keepValid.rules.rulesCheckedAt, validCheck.checkedAt);
-  assert.equal(keepValid.rules.checkOrigin, "previous_evaluation");
+  const registry = await readJson("references/rules/registry.json");
+  const first = evaluateDiamondFlight(flight, input());
+  const next = evaluateDiamondFlight(flight, input({ previous: first, evaluationAsOf: "2026-12-01T09:00:00Z" }));
+  assert.equal(next.rules.policy, "implemented_editions");
+  assert.deepEqual(next.rules, first.rules);
+  assert.deepEqual(next.rules.documents.map(({ id, sha256 }) => ({ id, sha256 })),
+    registry.documents.map(({ id, sha256 }) => ({ id, sha256 })));
+  assert.equal("rulesCheckedAt" in next.rules, false);
+  assert.deepEqual(readEvaluationArchive(JSON.stringify(next), flight.sha256).rules, next.rules);
 });
 
 test("srážky rozlišují 1000 m, 1001 m, 100 km a hranici nároku bez zaokrouhlení", () => {
@@ -478,23 +421,29 @@ test("archiv zachová režim a nová revize zaznamená změnu bez přepsání p�
     const cal = fileURLToPath(new URL("fixtures/calibration-FAP-2023.json", root));
     const p1 = join(folder, "first.json");
     const p2 = join(folder, "second.json");
-    const rulesCheck = join(folder, "rules.json");
-    await writeFile(rulesCheck, JSON.stringify({
-      checkedAt: new Date().toISOString(), source: "https://www.fai.org/page/documents-0",
-      documents: ruleDocuments.map(({ id, sha256 }, index) => ({ id, sha256: index === 0 ? "b".repeat(64) : sha256 })),
-    }));
     const execute = (...args) => runEvaluationCommand(args);
-    await execute("--reference", "--mode", "pressure_calibrated", "--calibration", cal, "--rules-check", rulesCheck, "--write", p1);
-    const first = await readFile(p1, "utf8");
+    await execute("--reference", "--mode", "pressure_calibrated", "--calibration", cal, "--write", p1);
+    const current = JSON.parse(await readFile(p1, "utf8"));
+    assert.equal(current.rules.policy, "implemented_editions");
+    const olderEdition = { ...current.rules.documents[0], id: "SC3-2024", edition: "2024 Edition" };
+    const legacy = { ...current, coreVersion: "m6-10", rules: {
+      ...current.rules, policy: "latest_at_evaluation", status: "update_required", rulesCheckedAt: current.evaluationAsOf,
+      method: "manual", checkOrigin: "this_evaluation", source: "https://www.fai.org/page/documents-0",
+      documents: [olderEdition, ...current.rules.documents.slice(1)],
+      checkedDocuments: current.rules.documents.map(({ id, sha256 }) => ({ id, sha256 })),
+    } };
+    const first = JSON.stringify(legacy, null, 2) + "\n";
+    await writeFile(p1, first);
     const opened = await execute("--reference", "--open", p1);
     assert.equal(opened + "\n", first);
+    assert.equal(JSON.parse(opened).rules.documents[0].edition, "2024 Edition");
     await execute("--reference", "--previous", p1, "--mode", "pressure_raw", "--write", p2);
     const second = JSON.parse(await readFile(p2, "utf8"));
     assert.equal(second.id, JSON.parse(first).id);
     assert.equal(second.revision, 2);
     assert.equal(second.previousRevision, 1);
     assert.equal(second.appliedCalibrationRef, null);
-    assert.equal(second.rules.status, "update_required");
+    assert.deepEqual(second.rules, current.rules);
     assert.ok(second.history[0].changes.some(({ field }) => field === "heightCorrectionMode"));
     await assert.rejects(execute("--reference", "--previous", p1, "--mode", "pressure_raw", "--write", p1), /EEXIST/);
     assert.equal(await readFile(p1, "utf8"), first);

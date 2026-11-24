@@ -59,46 +59,20 @@ export const diamondProfile = {
   },
 } as const;
 
-export interface ManualRulesCheck {
-  readonly checkedAt: string;
-  readonly source: string;
-  readonly documents: readonly { readonly id: string; readonly sha256: string }[];
+export interface EvaluationRuleSet {
+  readonly policy: "implemented_editions" | "latest_at_evaluation";
+  readonly profileId: string;
+  readonly documents: readonly { readonly id: string; readonly edition: string; readonly sha256: string }[];
 }
 
-export type LocalRuleFiles = Readonly<Partial<Record<typeof ruleDocuments[number]["id"], string>>>;
-
-export function rulesAtEvaluation(
-  asOf: string, files: LocalRuleFiles = {}, suppliedCheck?: ManualRulesCheck,
-  checkOrigin: "this_evaluation" | "previous_evaluation" = "this_evaluation",
-) {
-  const documents = ruleDocuments.map((document) => ({
-    ...document,
-    source: "https://www.fai.org/sites/default/files/" + document.file,
-    localStatus: files[document.id] === undefined ? "unavailable"
-      : files[document.id] === document.sha256 ? "verified" : "hash_mismatch",
-  }));
-  const check = suppliedCheck && Date.parse(suppliedCheck.checkedAt) <= Date.parse(asOf) ? suppliedCheck : undefined;
-  const sameEvaluationDay = check && checkOrigin === "this_evaluation" &&
-    check.checkedAt.slice(0, 10) === asOf.slice(0, 10);
-  const sameEditions = check?.documents.length === documents.length && documents.every(
-    ({ id, sha256 }) => check.documents.some((entry) => entry.id === id && entry.sha256 === sha256),
-  );
-  const profileEffective = documents.every(({ effectiveFrom }) => effectiveFrom === null || effectiveFrom <= asOf.slice(0, 10));
-  const status = check && !sameEditions ? "update_required"
-    : !sameEvaluationDay ? "freshness_unverified"
-    : !profileEffective || documents.some(({ localStatus }) => localStatus !== "verified") ? "implementation_pending"
-    : "verified_current";
+export function implementedRuleSet() {
   return {
-    policy: "latest_at_evaluation",
-    status,
-    rulesCheckedAt: check?.checkedAt ?? null,
-    method: check ? "manual" : null,
-    checkOrigin: check ? checkOrigin : null,
-    source: check?.source ?? null,
-    checkedDocuments: check?.documents ?? [],
+    policy: "implemented_editions",
     profileId: diamondProfile.id,
-    documents,
-  } as const;
+    documents: ruleDocuments.map((document) => ({
+      ...document, source: "https://www.fai.org/sites/default/files/" + document.file,
+    })),
+  } as const satisfies EvaluationRuleSet;
 }
 
 export function diamondDistance(courseM: number, cylinderOnlyCount: number, startM: number, finishM: number) {

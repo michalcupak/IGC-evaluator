@@ -1,9 +1,9 @@
 import { calibrationFromRecord, type CalibrationRecord } from "../../src/calibration-record.js";
-import { evaluateDiamondFlight, type EvaluationSelections, type EvaluationSnapshot, type PreviousEvaluation } from "../../src/evaluation.js";
+import { evaluateDiamondFlight, evaluationCoreVersion,
+  type EvaluationSelections, type EvaluationSnapshot, type PreviousEvaluation } from "../../src/evaluation.js";
 import type { EvaluationWorkbook } from "../../src/excel-evaluation.js";
 import type { ExcelInputs } from "../../src/excel-fields.js";
 import { importIgc, type ImportedIgc } from "../../src/igc.js";
-import type { LocalRuleFiles, ManualRulesCheck } from "../../src/m3-rules.js";
 
 export type FlightData = Pick<ImportedIgc, "fixes" | "recorder" | "gliderId" | "flightDate" | "sha256" |
   "originalDeclaration" | "diagnostics" | "headers" | "extensionDefinitions">;
@@ -13,8 +13,6 @@ export interface Recalculation {
   readonly evaluationAsOf: string;
   readonly selections: EvaluationSelections;
   readonly calibration: CalibrationRecord | null;
-  readonly localRuleFiles: LocalRuleFiles;
-  readonly rulesCheck?: ManualRulesCheck;
   readonly previous?: PreviousEvaluation;
 }
 
@@ -84,7 +82,7 @@ worker.onmessage = async ({ data: request }) => {
       calibration: calibrationFromRecord(calibration),
     } : undefined;
     worker.postMessage({ id: request.id, data: evaluateDiamondFlight(flight, { ...input, heightSelection,
-      coreVersion: "m6-10" }) });
+      coreVersion: evaluationCoreVersion }) });
   } catch (error) {
     worker.postMessage({ id: request.id, error: error instanceof Error ? error.message : String(error) });
   }

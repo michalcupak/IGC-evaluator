@@ -1,14 +1,13 @@
 {
   "schema_version": 1,
-  "rules_selection_policy": "latest_at_evaluation",
+  "rules_selection_policy": "implemented_editions",
   "review_date": "2026-11-21",
   "review_scope": "Specification review for Diamond Distance / 3TP Distance reference scenario; not implemented software or formal claim acceptance.",
   "pdf_delivery": "User copies the three supplied original PDFs into the project paths below. These PDFs are intentionally not included in the ZIP.",
-  "freshness": {
+  "original_source_review": {
     "user_described_as_current": true,
     "official_same_named_copies_and_cover_metadata_checked": true,
-    "per_evaluation_latest_version_check_required": true,
-    "automated_currentness_verification": "not_implemented"
+    "sources_reviewed_for_edition_identity": true
   },
   "documents": [
     {

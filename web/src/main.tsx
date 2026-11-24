@@ -2,13 +2,11 @@ import { Component, useEffect, useMemo, useRef, useState, type ReactNode } from 
 import { createRoot } from "react-dom/client";
 import type { CalibrationRef } from "../../src/calibration.js";
 import { calibrationFromRecord, calibrationRef, type CalibrationRecord } from "../../src/calibration-record.js";
-import { readEvaluationArchive, validateRulesCheck } from "../../src/evaluation-archive.js";
+import { readEvaluationArchive } from "../../src/evaluation-archive.js";
 import type { EvaluationSelections, EvaluationSnapshot } from "../../src/evaluation.js";
 import type { ExcelExportRecord } from "../../src/excel-evaluation.js";
 import { readExcelInputs, type ExcelInputs } from "../../src/excel-fields.js";
 import { isPositionFix } from "../../src/flight-evidence.js";
-import { ruleDocuments, type LocalRuleFiles, type ManualRulesCheck } from "../../src/m3-rules.js";
-import { sha256Hex } from "../../src/sha256.js";
 import { CalibrationPanel, calibrationLabel } from "./calibration-panel.js";
 import { readCalibrations } from "./calibration-storage.js";
 import { ExcelPanel } from "./excel-panel.js";
@@ -87,8 +85,6 @@ function App() {
   const [session, setSession] = useState<Session | null>(null);
   const [records, setRecords] = useState<CalibrationRecord[]>([]);
   const [available, setAvailable] = useState<CalibrationRef | null>(null);
-  const [ruleFiles, setRuleFiles] = useState<LocalRuleFiles>({});
-  const [rulesCheck, setRulesCheck] = useState<ManualRulesCheck>();
   const [work, setWork] = useState("");
   const [error, setError] = useState("");
   const [excelStatus, setExcelStatus] = useState<{ error: string; notice: string }>({ error: "", notice: "" });
@@ -135,13 +131,11 @@ function App() {
           course: { turnpointOrder: [1, 2], startId: null, finishId: null },
         };
         const result = await next.evaluate({ id: crypto.randomUUID(), evaluationAsOf: new Date().toISOString(),
-          calibration: null, localRuleFiles: {}, selections });
+          calibration: null, selections });
         engine.current?.close();
         engine.current = next;
         setSession({ name: file.name, flight, result, archiveViewId: null });
         setAvailable(null);
-        setRulesCheck(undefined);
-        setRuleFiles({});
         setExcelStatus({ error: "", notice: "" });
         setView("flight");
       } catch (cause) {
@@ -153,7 +147,7 @@ function App() {
 
   async function evaluate(
     selections: EvaluationSelections, calibration: CalibrationRecord | null,
-    localRuleFiles = ruleFiles, check = rulesCheck, inputs = session?.result.excelInputs,
+    inputs = session?.result.excelInputs,
   ) {
     if (!session || !engine.current) return;
     const previous = session.result;
@@ -161,7 +155,7 @@ function App() {
     const nextSelections = selections.performances?.landingFixIndex === undefined && earlierLanding && isPositionFix(earlierLanding)
       ? withLanding(selections, earlierLanding.index) : selections;
     const result = await engine.current.evaluate({ id: previous.id, previous,
-      calibration, selections: nextSelections, evaluationAsOf: new Date().toISOString(), localRuleFiles, rulesCheck: check });
+      calibration, selections: nextSelections, evaluationAsOf: new Date().toISOString() });
     setSession({ ...session, result: { ...result, excelInputs: inputs, excelExports: previous.excelExports },
       archiveViewId: null });
     setExcelStatus({ error: "", notice: "" });
@@ -205,24 +199,7 @@ function App() {
       const result: Snapshot = readEvaluationArchive(await file.text(), session.flight.sha256);
       setSession({ ...session, result, archiveViewId: crypto.randomUUID() });
       setAvailable(result.availableCalibrationRef ?? result.appliedCalibrationRef);
-      setRulesCheck(undefined);
-      setRuleFiles({});
       setExcelStatus({ error: "", notice: "" });
-    });
-  }
-
-  async function loadRuleFiles(files: File[]) {
-    if (!session) return;
-    await run("Kontroluji otisky PDF pravidel…", async () => {
-      const found: LocalRuleFiles = Object.fromEntries(await Promise.all(files.map(async (file) => {
-        const hash = await sha256Hex(new Uint8Array(await file.arrayBuffer()));
-        const doc = ruleDocuments.find((known) => known.sha256 === hash || known.file === file.name);
-        if (!doc) throw new Error("Soubor " + file.name + " nelze přiřadit k podporované sadě FAI.");
-        return [doc.id, hash] as const;
-      })));
-      const merged = { ...ruleFiles, ...found };
-      await evaluate(session.result.selections, requireApplied(), merged);
-      setRuleFiles(merged);
     });
   }
 
@@ -253,7 +230,7 @@ function App() {
     if (inputs.landing !== excelInputs.landing && inputs.landing !== performanceLanding &&
         (inputs.landing === null || (landing && isPositionFix(landing)))) {
       const selections = withLanding(session.result.selections, inputs.landing);
-      void run("Přepočítávám výkon podle přistání…", () => evaluate(selections, requireApplied(), ruleFiles, rulesCheck, inputs));
+      void run("Přepočítávám výkon podle přistání…", () => evaluate(selections, requireApplied(), inputs));
       return;
     }
     setSession({ ...session, result: { ...session.result, excelInputs: inputs } });
@@ -323,19 +300,6 @@ function App() {
           <ExcelPanel flight={session.flight} inputs={excelInputs} changed={updateExcelInputs} busy={!!work}
             error={excelStatus.error || excelInputProblem || excelHistoryProblem}
             notice={excelStatus.notice} exports={Array.isArray(savedExcelExports) ? savedExcelExports.length : 0} onExport={exportExcel} />
-          <details className="panel rules-actions">
-            <summary>Ověřit místní sadu pravidel</summary>
-            <p>Doloženou kontrolu aktuálnosti a originály PDF lze přiložit k nové revizi. Výpočet je dostupný i bez nich.</p>
-            <div className="actions">
-              <FileButton accept=".pdf" multiple disabled={!!work} onFile={(files) => void loadRuleFiles(files)}>Přiložit PDF pravidel</FileButton>
-              <FileButton accept=".json" disabled={!!work} onFile={([file]) => void run("Ověřuji záznam kontroly…", async () => {
-                const check = validateRulesCheck(JSON.parse(await file!.text()));
-                if (Date.parse(check.checkedAt) > Date.now()) throw new Error("Čas kontroly pravidel je v budoucnosti.");
-                await evaluate(session.result.selections, requireApplied(), ruleFiles, check);
-                setRulesCheck(check);
-              })}>Přiložit záznam kontroly JSON</FileButton>
-            </div>
-          </details>
         </div> : <div className="landing">
           <div className="landing-heading">
             <h1>Hodnocení letu</h1>

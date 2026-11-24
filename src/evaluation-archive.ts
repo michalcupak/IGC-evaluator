@@ -1,5 +1,4 @@
 import type { EvaluationSnapshot } from "./evaluation.js";
-import type { ManualRulesCheck } from "./m3-rules.js";
 import { performanceCalibrationStatuses, performanceCatalog } from "./performances.js";
 
 function object(value: unknown): Record<string, unknown> {
@@ -80,9 +79,16 @@ export function readEvaluationArchive(text: string, igcSha256: string): Evaluati
     throw new Error("Neplatný uložený výškový režim.");
   }
   const rules = object(data.rules);
-  if (rules.rulesCheckedAt !== null) {
-    validateRulesCheck({ checkedAt: rules.rulesCheckedAt, source: rules.source, documents: rules.checkedDocuments });
+  if ((rules.policy !== "implemented_editions" && rules.policy !== "latest_at_evaluation") ||
+      typeof rules.profileId !== "string" || rules.profileId === "" ||
+      !Array.isArray(rules.documents) || rules.documents.length === 0 || !rules.documents.every((entry) => {
+        const { id, edition, sha256 } = object(entry);
+        return typeof id === "string" && id !== "" && typeof edition === "string" && edition !== "" &&
+          typeof sha256 === "string" && /^[0-9a-f]{64}$/.test(sha256);
+      })) {
+    throw new Error("Neplatná uložená vydání pravidel.");
   }
+  if (rules.policy === "latest_at_evaluation" && rules.rulesCheckedAt !== null) validateArchivedRulesCheck(rules);
   return data as unknown as EvaluationSnapshot;
 }
 
@@ -211,22 +217,21 @@ function validatePerformances(value: unknown, landingFixIndex: unknown) {
   }
 }
 
-export function validateRulesCheck(value: unknown): ManualRulesCheck {
-  const input = object(value);
-  if (!utcIso(input.checkedAt) || typeof input.source !== "string" || !Array.isArray(input.documents) ||
-      input.documents.length === 0) throw new Error("Záznam kontroly pravidel vyžaduje čas UTC, zdroj FAI a seznam dokumentů.");
-  const url = new URL(input.source);
+function validateArchivedRulesCheck(rules: Record<string, unknown>) {
+  const { rulesCheckedAt, source, checkedDocuments } = rules;
+  if (!utcIso(rulesCheckedAt) || typeof source !== "string" || !Array.isArray(checkedDocuments) ||
+      checkedDocuments.length === 0) throw new Error("Neplatný historický záznam kontroly pravidel.");
+  const url = new URL(source);
   if (url.protocol !== "https:" || (url.hostname !== "fai.org" && !url.hostname.endsWith(".fai.org"))) {
     throw new Error("Kontrola pravidel musí odkazovat na oficiální zdroj FAI.");
   }
-  const documents = input.documents.map((entry: unknown) => {
+  const ids = checkedDocuments.map((entry: unknown) => {
     const data = object(entry);
     if (typeof data.id !== "string" || data.id === "" ||
         typeof data.sha256 !== "string" || !/^[0-9a-f]{64}$/.test(data.sha256)) {
       throw new Error("Každý zkontrolovaný dokument vyžaduje identifikátor a SHA-256.");
     }
-    return { id: data.id, sha256: data.sha256 };
+    return data.id;
   });
-  if (new Set(documents.map(({ id }) => id)).size !== documents.length) throw new Error("Dokumenty kontroly se opakují.");
-  return { checkedAt: input.checkedAt, source: input.source, documents };
+  if (new Set(ids).size !== ids.length) throw new Error("Dokumenty kontroly se opakují.");
 }

@@ -40,7 +40,7 @@ Hotovo: doložený způsob zachování šablony. Pokud serializer nepodporuje je
 
 - Na základě skutečně dodaných dokumentů doplnit katalog pravidel a jejich zdroje.
 - Implementovat konkrétní profil Diamond Distance / 3TP Distance podle auditu; ověřit požadované hraniční případy a odlišit původní deklaraci od hodnoceného pořadí.
-- Zavést politiku `latest_at_evaluation`, kontrolu aktuálnosti, evidenci přesných vydání a nové revize přehodnocení. Datum letu nesmí automaticky vybrat starší pravidla.
+- Evidovat přesná vydání pravidel a nové revize přehodnocení. Původní kontrolu aktuálnosti na vyžádání nahradila evidence vydání podporovaných verzí jádra.
 - Implementovat pořadí bodů, průlety páskami, válce/sektory a potřebné korekce.
 - Implementovat extrémy a vzdálenost od vybraného počátku.
 - Připravit návrh vypnutí s vysvětlením, ruční volbou a stavem potvrzení.

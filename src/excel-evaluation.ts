@@ -222,7 +222,6 @@ export async function exportEvaluationWorkbook(input: ExportInput) {
   const reviewContinuity = claim.evidence.continuity.status === "review_required";
   const unchecked = ["pohon", "deklarace", "logger"];
   if (!reviewContinuity) unchecked.push("kontinuita");
-  if (evaluation.rules.status !== "verified_current") unchecked.push("FAI");
   const notes = [
     "Pracovní podklad.",
     "Ověřit " + unchecked.join(", ") + ".",

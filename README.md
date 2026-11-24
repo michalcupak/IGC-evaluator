@@ -1,5 +1,7 @@
 # IGC Evaluator
 
+Postup od načtení letu po uložení hodnocení a export najdete v [uživatelské příručce](docs/USER_GUIDE.md).
+
 Milníky M0 a M1 poskytují audit podkladů a lokální TypeScriptové jádro s příkazovým výpisem. M2 přidává prototyp zápisu do kopie Excelové šablony v4-3. M3 přidává detekci událostí, vyhodnocení profilu Diamond Distance / 3TP a uložení samostatného JSON. M4 zpřístupňuje kontrolu letu a knihovnu kalibrací v prohlížeči. M5 přidává export hodnocení do kopie přibalené šablony v4-3.
 
 ## Cíl
@@ -12,7 +14,7 @@ Excelová šablona je přibalená k vydané verzi aplikace. Uživatel ji nenahr�
 
 První profil pro M3 je Diamond Distance / 3TP Distance se dvěma OB, podle přiloženého letu 500 km. M6 zahrnuje přehled stříbrných a zlatých podmínek, tří diamantů a vzdálenostních diplomů s vlastním výpočtem a zdůvodněním každého nároku.
 
-Každé nové hodnocení má používat nejnovější účinnou Sekci 3 a relevantní annexy k okamžiku vyhodnocení, i pro starší let. Přesné použité verze a ověření aktuálnosti se ukládají s výsledkem. Starý vyplněný Excel zůstává referencí; rozdíly způsobené novými pravidly se vysvětlí.
+Každé nové hodnocení používá vydání Sekce 3 a annexů podporovaná verzí jádra. Přesná vydání jsou vidět v aplikaci a ukládají se s výsledkem. Původní vyplněný Excel zůstává referencí pro ruční volby a dřívější výsledek.
 
 ## Spuštění a ověření
 
@@ -48,7 +50,7 @@ npm run evaluate -- --reference --origin release --mode pressure_calibrated \
   --calibration fixtures/calibration-FAP-2023.json --write output/m3-calibrated.json
 ```
 
-Příkaz pro příklad načte ruční referenční vypnutí. VBT, oba otočné body a KBT určí z IGC. Výpočet v JSON zahrnuje použitou sadu pravidel, důkazy, srážky a stav kontrol. [Volby, nové revize a ověření pravidel](docs/M3.md)
+Příkaz pro příklad načte ruční referenční vypnutí. VBT, oba otočné body a KBT určí z IGC. Výpočet v JSON zahrnuje použitou sadu pravidel, důkazy, srážky a stav kontrol. [Volby, nové revize a použitá vydání pravidel](docs/M3.md)
 
 ## Kontrola letu a kalibrace v M4
 
@@ -61,7 +63,7 @@ V prohlížeči otevřete místní adresu, kterou vypíše Vite. Například na�
 
 Na kartě **Kalibrace** vyberte `references/flight/calibration-FAP-2023.pdf`, otočte náhled o 90° a zvolte **Přečíst tabulku**. U jiného rozložení můžete vybrat výřez. V návrhu podle originálu zkontrolujte všech 12 řádků, identitu a jednotky. OCR může přečíst `0m` jako `Om` nebo vynechat číslici. Opravte chyby podle zdroje a poté přepis potvrďte. Pro další let stejného přístroje vyberte uloženou revizi a samostatně zapněte korekci. **Záloha JSON** uloží přepis s původem hodnot a **Originál** stáhne původní bajty. Po obnově JSON lze originál přiložit podle SHA-256.
 
-Mapa funguje bez síťových dlaždic. PDF.js i model OCR jsou součástí sestavení v `dist/web/`. Vite je pro běh servíruje lokálně. Pravidla lze doložit v části **Ověřit místní sadu pravidel** přiložením dostupných PDF a záznamu kontroly z M3.
+Mapa funguje bez síťových dlaždic. PDF.js i model OCR jsou součástí sestavení v `dist/web/`. Vite je pro běh servíruje lokálně. Použitá vydání pravidel najdete v přehledu letu a v části **Zdroj a důkazy → Dokumenty a věcné kontroly**.
 
 U vícestránkové tabulky přečtěte postupně každou stránku. Řádky se připojí do jednoho návrhu s odkazy na své stránky. Jednotky musí být slučitelné. Chybějící jednotku ověřte v originálu a zvolte ji v návrhu. Uložené hodnocení odkazuje na otisk přesného potvrzeného přepisu, takže i dvě odlišné kalibrace se stejným číslem revize lze obnovit vedle sebe. Při chybějící revizi se zobrazí uložené hodnoty a aplikace vyžádá podklad k přepočtu.
 

@@ -5,15 +5,9 @@ import { ConfirmedCalibration } from "../dist/calibration.js";
 import { readEvaluationArchive } from "../dist/evaluation-archive.js";
 import { evaluateDiamondFlight } from "../dist/evaluation.js";
 import { importIgc } from "../dist/igc.js";
-import { ruleDocuments } from "../dist/m3-rules.js";
 import { distanceScore } from "../dist/performance-distance.js";
 
 const asOf = "2026-11-23T12:00:00Z";
-const localRuleFiles = Object.fromEntries(ruleDocuments.map(({ id, sha256 }) => [id, sha256]));
-const syntheticRulesCheck = {
-  checkedAt: asOf, source: "https://www.fai.org/page/documents-0",
-  documents: ruleDocuments.map(({ id, sha256 }) => ({ id, sha256 })),
-};
 
 function coordinate(degrees, digits) {
   const minutes = Math.round(Math.abs(degrees) * 60_000);
@@ -53,7 +47,7 @@ function calibration(date = "2023-02-17") {
 }
 
 function evaluate(flight, { release = 1, end = flight.fixes.length - 1, roll = null, landing = null, gnss = false, chosen = {},
-  heights = calibration(), verified = true, previous, legacyFinish = null } = {}) {
+  heights = calibration(), previous, legacyFinish = null } = {}) {
   return evaluateDiamondFlight(flight, {
     id: "m6-test", evaluationAsOf: asOf, coreVersion: "m6-test", previous,
     selections: {
@@ -61,7 +55,7 @@ function evaluate(flight, { release = 1, end = flight.fixes.length - 1, roll = n
       endFixIndex: end, distanceOrigin: null, course: { turnpointOrder: [1, 2], startId: null, finishId: legacyFinish },
       performances: { rollStartFixIndex: roll, landingFixIndex: landing, gnssPositionRecorder: gnss, finishFixIndices: chosen },
     },
-    heightSelection: heights, localRuleFiles, rulesCheck: verified ? syntheticRulesCheck : undefined,
+    heightSelection: heights,
   });
 }
 
@@ -141,7 +135,7 @@ test("pozdější cílová páska zlepší výsledek po srážce; otevřená tra
 test("reálný let s uzavřeným tříbodovým trojúhelníkem má odlišný diamant na cíl a stupeň diplomu", async () => {
   const flight = await importIgc(await read("references/cases/diplom_750/36IVFAP1.igc"));
   const release = flight.fixes.find(({ time }) => time?.clockUtc === "08:32:41").index;
-  const result = evaluate(flight, { release, heights: await fap(), verified: false });
+  const result = evaluate(flight, { release, heights: await fap() });
   const goal = claim(result, "diamond_goal");
   const diploma = claim(result, "diploma");
   assert.equal(goal.variants[0].type, "triangle");
@@ -150,7 +144,7 @@ test("reálný let s uzavřeným tříbodovým trojúhelníkem má odlišný dia
   assert.equal(diploma.diplomaLevelM, 750000);
   assert.equal(diploma.evidence.recorderApproval.requirement, "FR 1–2");
   assert.equal(diploma.evidence.calibration.status, "within_period_certificate_not_verified");
-  assert.equal(diploma.satisfaction, "undetermined");
+  assert.equal(diploma.evidence.formalAcceptance, "not_determined");
   assert.notEqual(goal.variants[0].type, diploma.variants[0].type);
 });
 
@@ -168,7 +162,6 @@ test("stejná kalibrace má pro zlaté a diamantové převýšení odlišnou pou
   const raw = evaluate(flight, { heights: { heightCorrectionMode: "pressure_raw" } });
   assert.equal(claim(raw, "diamond_height").actual, 5100);
   assert.equal(claim(raw, "diamond_height").satisfaction, "undetermined");
-  assert.equal(claim(evaluate(flight, { verified: false }), "diamond_height").satisfaction, "undetermined");
 });
 
 test("GNSS z PR je výslovná volba pro stříbro a zlato s rezervou 100 m", async () => {
@@ -799,7 +792,7 @@ test("původní let 500 km má vlastní body pro zlato, diamant a převýšení;
   const fixture = JSON.parse(await read("fixtures/rules/sc3-2025-diamond-distance-559vfap1.json"));
   const flight = await importIgc(await read("references/flight/559vfap1.igc"));
   const release = flight.fixes.find(({ time }) => time?.clockUtc === fixture.inputs.manual_release_reference_utc).index;
-  const result = evaluate(flight, { release, heights: await fap(), verified: false, legacyFinish: "start:0:1" });
+  const result = evaluate(flight, { release, heights: await fap(), legacyFinish: "start:0:1" });
   assert.equal(result.claims[0].calculation, null);
   const diamond = claim(result, "diamond_distance");
   assert.equal(diamond.numericalConditionMet, true);

@@ -135,13 +135,11 @@ details[open] > summary { margin-bottom: 8px; }
 .detail-panel details:last-child { margin-bottom: 0; }
 .detail-panel ul { margin: 8px 0; padding-left: 22px; }
 .checks { display: grid; gap: 9px; grid-template-columns: repeat(3, 1fr); margin: 12px 0; }
-.rules-actions { padding: 12px 15px; margin-top: 16px; }
 .button[href] { color: inherit; text-decoration: none; }
 .excel-panel { margin-top: 16px; scroll-margin-top: 16px; }
 .export-fixes { margin: 12px 0; }
 .export-admin { margin: 14px 0; }
 .export-admin fieldset { margin-top: 9px; }
-.rules-actions p { font-size: .87rem; margin-bottom: 8px; }
 .document-scroll { margin: 0 15px; overflow: auto; max-height: 580px; border: 1px solid var(--border); }
 .document-shot { position: relative; background: #e6ebe4; user-select: none; }
 .document-shot.cropping { cursor: crosshair; touch-action: none; }

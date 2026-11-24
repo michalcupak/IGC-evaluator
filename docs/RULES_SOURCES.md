@@ -1,50 +1,35 @@
 # Autoritativní dokumenty a vydání pravidel
 
-## Aktuální stav balíčku
+## Vydání použitá ve výpočtu
 
-Uživatel dodal Sekci 3 (2025, účinnost 1. 10. 2025), Annex B (Edition 3, amendments 1–15, 31. 3. 2025) a Annex C (průvodce k SC3 2024a). Tyto konkrétní dokumenty byly porovnány se zadáním; závěry a články obsahuje `FAI_RULES_REVIEW.md`, identitu souborů `../references/rules/registry.json`. PDF nejsou přibalena do ZIP; uživatel je vloží ručně do `references/rules/` pod původními názvy. Při M0 ověřit jejich přítomnost a SHA-256.
+| Dokument | Implementované vydání |
+| --- | --- |
+| FAI Sporting Code, Section 3 – Gliding | 2025 Edition, účinnost od 1. října 2025 |
+| Section 3, Annex B | Edition 3, dodatky 1–15, dokument z 31. března 2025 |
+| Section 3, Annex C | Metodický průvodce k SC3 2024a |
 
-Revize podkladů není implementací aplikace ani potvrzením všech formálních podmínek výkonu. Aktuálnost sady se znovu ověřuje při novém hodnocení. General Section, technická specifikace IGC a schválení konkrétního loggeru v tomto auditu dodány nebyly; příslušné kontroly zůstávají samostatně neověřené.
-
-Uživatel stanovil politiku **`latest_at_evaluation`**: každé nové hodnocení používá nejnovější účinnou Sekci 3 a relevantní annexy k okamžiku vyhodnocení, bez ohledu na datum letu. Ukázkový let **2025-05-09** se tedy nově hodnotí podle aktuálních pravidel. Datum letu zůstává vlastností záznamu a vstupem tam, kde jej konkrétní pravidlo potřebuje; nevybírá historický profil pravidel.
-
-Nezaměňovat datum přidání PDF na web, rok vydání a skutečnou účinnost. Předem vydaná budoucí revize se za aktuální účinné znění nepovažuje. Každý dokument se ověřuje samostatně; není nutné, aby Sekce 3 a všechny annexy měly stejný rok vydání.
-
-Dne 23. listopadu 2026 uživatel potvrdil aktuálnost místní sady SC3-2025, SC3B-AL15 a SC3C-2024a. Otisky všech tří místních PDF souhlasí s registrem. Soubor `docs/rules-check-2026-11-23.json` zapisuje toto uživatelské potvrzení s časem zaznamenání v UTC a s oficiálním rozcestníkem FAI. Lze jej přiložit v prohlížeči nebo předat CLI volbou `--rules-check`. Aktuálnost dokládá pro den potvrzení podle stávající kontroly data a shody PDF. [Oficiální rozcestník FAI](https://www.fai.org/page/documents-0)
+Nové hodnocení používá sadu implementovanou ve verzi jádra (`implemented_editions`). Přehled letu uvádí identifikátory a podrobnosti zobrazují vydání dokumentů. JSON uchovává také identifikátor profilu, otisky dokumentů a verzi jádra. Původní PDF slouží jako podklady k vývoji a auditu. Samotný výpočet pracuje offline s implementovanými pravidly. [Registr s otisky PDF](../references/rules/registry.json) · [Posouzení pravidel](FAI_RULES_REVIEW.md)
 
 ## Aktualizace a reprodukovatelnost
 
-1. Před novým hodnocením zjistit nejnovější účinná vydání z oficiálního zdroje. První implementace může používat doloženou ruční kontrolu; automatizované zjišťování změn lze doplnit později.
-2. Nové PDF uložit jako nový soubor s rozlišeným vydáním. Dříve použitá PDF nepřepisovat. Nevybírat nejnovější soubor podle data kopírování nebo názvu bez kontroly jeho obsahu.
-3. Porovnat změněná ustanovení s implementací, upravit pravidla a ověřovací testy a zaznamenat podporu daného vydání. Samotné nahrání PDF nemění běžící algoritmus.
-4. Sada pravidel musí obsahovat přesné odkazy, vydání a SHA-256 každého dokumentu, identifikátor profilu a podporovanou verzi jádra. Každé hodnocení uloží `evaluationAsOf`, `rulesCheckedAt`, zdroj/metodu kontroly a stav aktuálnosti.
-5. Doporučené stavy: `verified_current`, `freshness_unverified`, `update_required`, `implementation_pending`. Bez ověření nebo dokončené implementace nevydávat výsledek za hodnocení podle nejnovějších pravidel. Počítání nezávislých veličin pokračuje.
-6. Prohlížení uloženého hodnocení zachová původní výsledek a verze. Nové přehodnocení vytvoří novou revizi podle aktuálních pravidel. Historické výsledky se tiše nepřepisují.
+1. Při změně podporovaných pravidel vyhledejte nové vydání v oficiálním zdroji a zaznamenejte datum jeho účinnosti.
+2. Nové vydání uložte pod vlastním názvem, posuďte dotčená ustanovení a upravte implementaci i testy. Změnu vydání zaznamenejte v registru a katalogu výpočetního jádra.
+3. Při otevření archivu aplikace zobrazí uložený výsledek a jeho vydání. Přepočet vytvoří novou revizi s vydáními podporovanými použitým jádrem.
 
-Výpočty nad lokálními daty zůstanou offline. Bez ověření oficiálního zdroje nebo doložené ruční kontroly aplikace uvádí konkrétní lokální sadu a datum posledního ověření, nikoli záruku aktuálnosti. Při kontrole předpisů se IGC ani jiné letové podklady nikam neodesílají.
+Záznam `docs/rules-check-2026-11-23.json` dokumentuje dřívější ruční potvrzení uživatele ze dne 23. listopadu 2026. Starší archivy mohou obsahovat údaje tehdejší kontroly aktuálnosti. [Oficiální rozcestník IGC](https://www.fai.org/page/documents-0)
 
-Staré vyplněné Excely jsou původními referencemi, nikoli automatickým očekáváním aktuálního sportovního výsledku. Při změně pravidla uchovat původní hodnotu a vedle ní zdokumentovat nový očekávaný výsledek a důvod rozdílu.
+## Doplňující podklady pro další vývoj
 
-## Co doplnit do references/rules/
+Sekce 3, Annex B a Annex C pokrývají nynější implementované výpočty. Další dokumenty mají význam při rozšíření konkrétní funkce.
 
-| Dokument | Účel v projektu | Priorita |
-| --- | --- | --- |
-| FAI Sporting Code, Section 3 – Gliding | Podmínky výkonů, definice bodů, vzdáleností a korekcí | Základ |
-| Section 3, Annex B | Záznamová zařízení a prokazování výkonů | Základ |
-| Section 3, Annex C | Metodika pro rozhodčí a piloty, výklad a příklady | Základ |
-| Sporting Code, General Section | Společná ustanovení použitelná na hodnocení | Doplňující normativní podklad |
-| Technical Specification for IGC-approved GNSS Flight Recorders | Přesný formát IGC a význam rozšíření | Parser a validace |
-| Schválení konkrétního typu loggeru | Podmínky použití a příslušná validace | Pro podporovaný přístroj |
-| Používaná česká metodika a formuláře, pokud existují v postupu uživatele | Místní pracovní postup a požadavky na výstup | Podle reálné praxe |
+| Podklad | Kdy jej doplnit |
+| --- | --- |
+| Sporting Code, General Section | Při implementaci společných formálních pravidel FAI, například sportovních licencí nebo obecných podmínek rekordů. [Sporting Code](https://www.fai.org/page/sporting-code) |
+| Technical Specification for IGC-approved GNSS Flight Recorders | Při rozšíření parseru, práce s novými rozšířeními záznamu nebo integraci ověřování IGC. [Technická specifikace IGC](https://www.fai.org/node/25026) |
+| Schválení konkrétního typu loggeru | Při ověřování schválení pro daný výkon a podmínek pro konkrétní model, firmware a instalaci. [Schválení zapisovačů](https://www.fai.org/page/igc-approved-flight-recorders) |
+| Česká metodika a formuláře | Při rozšíření o místní administrativní postup pro formální uznání. |
 
-Annex A se týká soutěžních pravidel a Annex D žebříčku. Pro první odznakový scénář je není nutné implementovat; přidají se při rozšíření do příslušné oblasti.
-
-Oficiální rozcestníky:
-
-- https://www.fai.org/page/documents-0
-- https://www.fai.org/page/igc-approved-flight-recorders
-
-První rozcestník obsahuje aktuální i archivní dokumenty a u roku 2025 rozlišuje více revizí. Samotný soubor označený rokem proto nemusí jednoznačně určovat použitelnost.
+Výpočetní výsledek, ověření podpisu a splnění podmínek schválení konkrétního loggeru jsou samostatné údaje. Formální uznání vyžaduje příslušné doklady.
 
 ## Registr dokumentů
 

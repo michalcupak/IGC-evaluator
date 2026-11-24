@@ -18,7 +18,7 @@ Samostatné budoucí úkoly mimo tento katalog: rekordy, soutěžní bodování,
 - Doporučený základ: TypeScript, React a Vite. Nezavádět backend ani databázovou službu bez konkrétní potřeby.
 - Vstupy se zpracují v prohlížeči. Import, výpočet, kontrola a export fungují bez připojení k externím službám.
 - Excelová šablona je pevnou součástí vydané verze aplikace a jejího offline balíčku. Uživatel ji při založení ani při dalších hodnoceních nenahrává; vazbu verze aplikace, šablony a exportního mapování určuje `EXCEL_EXPORT.md`.
-- Ověření aktuálnosti předpisů je samostatná operace proti oficiálnímu zdroji nebo doložená ruční kontrola. Bez ní lze offline počítat s lokální sadou, ale neprohlašovat ji za nejnovější. Při této kontrole se neposílá obsah IGC ani osobní údaje.
+- Výpočet používá vydání předpisů podporovaná verzí jádra a jejich identitu zpřístupní v aplikaci a uloženém výsledku.
 - Vývoj může používat npm a Node.js. Verze závislostí zvolit při implementaci a uzamknout lockfilem.
 - Mapový podklad je volitelný. Trať, body a zóny musí být pro kontrolu dostupné i bez něj.
 - První verze má zvládnout celý dodaný let bez zablokování ovládání. Případnou práci ve workeru zdůvodnit skutečnou potřebou.
@@ -27,7 +27,7 @@ Samostatné budoucí úkoly mimo tento katalog: rekordy, soutěžní bodování,
 
 1. Uživatel vybere IGC. Zobrazí se datum, přístroj, hlavičkové údaje, deklarace a diagnostika záznamu.
 2. Zvolí, zda použít korekci výšek kalibrační křivkou. Nové hodnocení začíná v režimu `pressure_raw` bez korekce a nevyžaduje kalibrační soubor. Pro `pressure_calibrated` uživatel zapne korekci a vybere potvrzenou kalibraci přístroje nebo načte PDF/JPG/PNG. V M4 se vedle originálu zobrazí návrh tabulky získaný extrakcí textu či lokálním OCR; uživatel ověří význam sloupců, hodnoty, jednotky a identifikaci a přepis potvrdí. Ruční vstup a import ověřeného JSON zůstávají dostupné. M1 implementuje nejprve číselný základ obou režimů; podrobnosti určuje `CALIBRATION_IMPORT.md`. Obnovené hodnocení zachová svůj uložený režim.
-3. Zvolí podporovaný druh výkonu, od M6 také přehled implementovaného katalogu. Aplikace vybere nejnovější účinnou Sekci 3 a relevantní annexy k okamžiku vyhodnocení (`latest_at_evaluation`), bez ohledu na datum letu. Ověří aktuálnost a podporu zvolených vydání; neověřený stav je viditelný. Jednotlivé nároky používají společnou uloženou sadu pravidel, ale mohou mít různé body a časové úseky.
+3. Zvolí podporovaný druh výkonu, od M6 také přehled implementovaného katalogu. Aplikace zobrazí vydání Sekce 3 a annexů použitých výpočetním jádrem. Jednotlivé nároky používají společnou uloženou sadu pravidel a mohou mít různé body a časové úseky.
 4. Aplikace nabídne zájmové body a vysvětlí způsob jejich nalezení. Vypnutí vyžaduje potvrzení. Nejisté odhady vzletu a přistání zůstanou označeny jako návrhy.
 5. Tabulka událostí, trať a barogram jsou synchronizované. Kliknutí na událost přiblíží její okolí. Uživatel může posouvat výběr po fixech a změnu potvrdit.
 6. Po změně události se znovu spočítají závislé výsledky a případně zneplatní navazující potvrzení, pokud změna ovlivnila jejich význam.
@@ -97,9 +97,7 @@ Nejvzdálenější bod musí mít uložený počátek měření a prohledávaný
 
 ## 7. Pravidla a stavy výsledku
 
-Pravidla jsou verzované profily s odkazy na konkrétní dodané dokumenty. Uživatelská politika je `latest_at_evaluation`: rozhoduje okamžik vyhodnocení, nikoli datum letu. I let z roku 2025 se při novém hodnocení posuzuje podle nejnovějších účinných vydání. Datum vydání, zveřejnění a účinnost se nesmějí zaměňovat; Sekce 3 a jednotlivé annexy mohou mít různá vydání.
-
-Před novým hodnocením ověřit oficiální zdroj nebo zaznamenat doloženou ruční kontrolu. Uchovat stav aktuálnosti, čas kontroly a přesnou sadu dokumentů. Pokud je dostupné novější účinné vydání, které implementace dosud nepokrývá, označit aktualizaci jako potřebnou. Nevybrat potichu starší profil. Offline výpočty s lokální sadou zůstanou dostupné s uvedením neověřené aktuálnosti. Postup popisuje `RULES_SOURCES.md`.
+Pravidla jsou verzované profily s odkazy na konkrétní dokumenty. Politika `implemented_editions` používá vydání podporovaná verzí jádra i pro starší let. Datum letu zůstává vstupem pro podmínky, které ho výslovně používají. Nové vydání se zavede posouzením změn, aktualizací implementace a testů. Postup popisuje `RULES_SOURCES.md`.
 
 Číselný výsledek, shoda s pravidlem, potvrzení události, integrita souboru a platnost podpisu jsou různé údaje. Chybějící podklad nemá vést k zelenému výsledku „splněno“.
 
@@ -113,11 +111,11 @@ Příspěvek aktuálního letu se odděluje od splnění celého odznaku. Inform
 
 ## 8. Uložení hodnocení
 
-Samostatný JSON má mít `schemaVersion`, identifikaci IGC včetně hash, `evaluationAsOf`, politiku `latest_at_evaluation`, profil a přesné verze pravidel včetně hash dokumentů a ověření aktuálnosti, `heightCorrectionMode`, použitou revizi kalibrace nebo explicitně žádnou, potvrzené vstupy, události, původ ručních změn, použitý exportní profil a verzi výpočetního jádra. U exportu uložit také `appVersion`, `templateId`, `templateVersion`, `templateSha256` a `exportMappingVersion`. Dostupnou, ale nepoužitou kalibraci evidovat odděleně od použité.
+Samostatný JSON má mít `schemaVersion`, identifikaci IGC včetně hash, `evaluationAsOf`, politiku `implemented_editions`, profil a přesné verze pravidel včetně hash dokumentů, `heightCorrectionMode`, použitou revizi kalibrace nebo explicitně žádnou, potvrzené vstupy, události, původ ručních změn, použitý exportní profil a verzi výpočetního jádra. U exportu uložit také `appVersion`, `templateId`, `templateVersion`, `templateSha256` a `exportMappingVersion`. Dostupnou, ale nepoužitou kalibraci evidovat odděleně od použité.
 
 Model od počátku umožňuje více výsledků. V M6 ukládá varianty, vybrané body, pokrytí hledání, důvody a doklady samostatně pro každý nárok; použitá kalibrace se odkazuje na konkrétní potvrzenou revizi. Změna události, režimu výšek nebo použité revize kalibrace přepočítá pouze závislé výsledky a zneplatní dotčená potvrzení.
 
-Při otevření ověřit příslušnost ke stejnému IGC a zobrazit uložený výsledek s původními verzemi. Otevření archivu není nové vyhodnocení. Nové přehodnocení používá aktuální pravidla a vytváří novou revizi; původní výsledek zůstává dohledatelný. Pro reprodukční kontrolu lze přepočítat uložené vstupy původní verzí jádra a profilu, jsou-li dostupné. U změny pravidel či algoritmu umožnit porovnání výsledků.
+Při otevření ověřit příslušnost ke stejnému IGC a zobrazit uložený výsledek s původními verzemi. Přehodnocení vytvoří novou revizi podle vydání podporovaných verzí jádra. Původní výsledek zůstává dohledatelný. Pro reprodukční kontrolu lze přepočítat uložené vstupy původní verzí jádra a profilu, jsou-li dostupné. U změny pravidel či algoritmu umožnit porovnání výsledků.
 
 ## 9. Excel jako výstup
 

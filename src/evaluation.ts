@@ -2,9 +2,11 @@ import { searchDiamondCourse, type CourseSelection } from "./diamond-course.js";
 import { flightStatistics, positionGapTimes, releaseProposals, requirePosition, requireTimedFix, type DistanceOrigin } from "./flight-analysis.js";
 import { fixReference, isPositionFix, isTimedFix, recordedEvidence, type interpolatedEvidence } from "./flight-evidence.js";
 import type { ImportedIgc } from "./igc.js";
-import { diamondDistance, diamondProfile, rulesAtEvaluation, type LocalRuleFiles, type ManualRulesCheck } from "./m3-rules.js";
+import { diamondDistance, diamondProfile, implementedRuleSet, type EvaluationRuleSet } from "./m3-rules.js";
 import { pressureHeights, type HeightSelection, type HeightSettings } from "./pressure.js";
 import { evaluatePerformances, type PerformanceSelections } from "./performances.js";
+
+export const evaluationCoreVersion = "m6-11";
 
 export interface ReleaseSelection {
   readonly fixIndex: number;
@@ -36,11 +38,17 @@ export interface PreviousEvaluation {
   readonly selections: EvaluationSelections;
   readonly heightCorrectionMode: HeightSettings["heightCorrectionMode"];
   readonly appliedCalibrationRef: HeightSettings["appliedCalibrationRef"];
-  readonly rules: Pick<ReturnType<typeof rulesAtEvaluation>, "status" | "rulesCheckedAt" | "source" | "checkedDocuments">;
   readonly history: readonly HistoryEntry[];
 }
 
-export type EvaluationSnapshot = Omit<ReturnType<typeof evaluateDiamondFlight>, "performances"> & {
+type CalculatedEvaluation = ReturnType<typeof evaluateDiamondFlight>;
+type DiamondClaim = CalculatedEvaluation["claims"][number];
+
+export type EvaluationSnapshot = Omit<CalculatedEvaluation, "claims" | "rules" | "performances"> & {
+  readonly claims: readonly (Omit<DiamondClaim, "calculationStatus"> & {
+    readonly calculationStatus: DiamondClaim["calculationStatus"] | "local_rules_only";
+  })[];
+  readonly rules: EvaluationRuleSet;
   readonly performances?: ReturnType<typeof evaluatePerformances>;
 };
 
@@ -50,8 +58,6 @@ interface EvaluationInput {
   readonly coreVersion: string;
   readonly selections: EvaluationSelections;
   readonly heightSelection?: HeightSelection;
-  readonly rulesCheck?: ManualRulesCheck;
-  readonly localRuleFiles?: LocalRuleFiles;
   readonly previous?: PreviousEvaluation;
 }
 
@@ -81,9 +87,6 @@ export function evaluateDiamondFlight(flight: ImportedIgc, input: EvaluationInpu
   const { continuity } = statistics;
   const course = searchDiamondCourse(flight, positions, heights, selections.course, release, end, positionGapTimes(continuity.position));
   const selected = course.selected;
-  const check = applicableRulesCheck(input);
-  const rules = rulesAtEvaluation(evaluationAsOf, input.localRuleFiles, check,
-    check === input.rulesCheck ? "this_evaluation" : "previous_evaluation");
   const lastLine = selected?.finish.evidence.after.lineNumber ?? end?.lineNumber ?? Infinity;
   const firstLine = release?.lineNumber ?? 0;
   const ambiguousDays = flight.diagnostics.filter(({ code, lineNumber }) =>
@@ -110,8 +113,7 @@ export function evaluateDiamondFlight(flight: ImportedIgc, input: EvaluationInpu
     : heightRecordConflicts.length > 0 ? "height_time_ambiguity"
     : calculation === null ? "unavailable"
     : ambiguousDays.length > 0 ? "time_ambiguity"
-    : heights.settings.heightCorrectionMode === "pressure_raw" ? "raw_analysis_only"
-    : rules.status !== "verified_current" ? "local_rules_only" : "conditional";
+    : heights.settings.heightCorrectionMode === "pressure_raw" ? "raw_analysis_only" : "conditional";
   const continuityNeedsReview = ambiguousDays.length > 0 || continuity.position.conflictingFixes.length > 0 ||
     [continuity.position, continuity.pressure, continuity.gnssHeight]
       .some(({ longGaps, repeatedShortGaps }) => longGaps.length > 0 || repeatedShortGaps);
@@ -124,7 +126,7 @@ export function evaluateDiamondFlight(flight: ImportedIgc, input: EvaluationInpu
     ...heights.settings,
     selections,
     history: selectionHistory(input, heights.settings, revision),
-    rules,
+    rules: implementedRuleSet(),
     originalDeclaration: flight.originalDeclaration,
     release: {
       selected: release && selections.release && {
@@ -136,7 +138,7 @@ export function evaluateDiamondFlight(flight: ImportedIgc, input: EvaluationInpu
     statistics,
     performances: evaluatePerformances(flight, positions, release, end, heights, selections.performances,
       input.heightSelection?.heightCorrectionMode === "pressure_calibrated" ? input.heightSelection.calibration : null,
-      rules, evaluationAsOf),
+      evaluationAsOf),
     claims: [{
       claimType: "diamond_distance",
       profileId: diamondProfile.id,
@@ -185,27 +187,6 @@ function pressureConflicts(flight: ImportedIgc, crossings: readonly ReturnType<t
     else if (first !== pressure) conflicted.add(time);
   }
   return atUsedTimes.filter(({ time }) => conflicted.has(time.elapsedSeconds)).map(fixReference);
-}
-
-function applicableRulesCheck(input: EvaluationInput): ManualRulesCheck | undefined {
-  const previous = input.previous;
-  if (!previous) return input.rulesCheck;
-
-  const { rulesCheckedAt, source, checkedDocuments } = previous.rules;
-  if (rulesCheckedAt === null || source === null) return input.rulesCheck;
-
-  const previousCheckTime = Date.parse(rulesCheckedAt);
-  const previousEvaluationTime = Date.parse(previous.evaluationAsOf);
-  if (!(previousCheckTime <= previousEvaluationTime)) return input.rulesCheck;
-
-  const newCheck = input.rulesCheck;
-  if (newCheck) {
-    const newCheckTime = Date.parse(newCheck.checkedAt);
-    if (newCheckTime <= Date.parse(input.evaluationAsOf) && newCheckTime >= previousCheckTime) {
-      return newCheck;
-    }
-  }
-  return { checkedAt: rulesCheckedAt, source, documents: checkedDocuments };
 }
 
 function selectionHistory(input: EvaluationInput, height: HeightSettings, revision: number) {

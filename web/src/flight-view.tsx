@@ -24,10 +24,6 @@ type FixEvidence = {
     before: { lineNumber: number; pressureRawM: number | null; raw: string };
     after: { lineNumber: number; pressureRawM: number | null; raw: string } });
 
-const ruleStatuses: Record<EvaluationSnapshot["rules"]["status"], string> = {
-  freshness_unverified: "Aktuálnost neověřena", update_required: "Vyžaduje aktualizaci", implementation_pending: "Chybí ověřená sada",
-  verified_current: "Aktuálnost ověřena",
-};
 const calculationStatuses: Record<EvaluationSnapshot["claims"][number]["calculationStatus"], string> = {
   altitude_scope_unsupported: "Výška mimo rozsah profilu",
   height_time_ambiguity: "Rozporné výšky ve stejném čase",
@@ -173,7 +169,7 @@ export function FlightView({ flight, result, calibration, archived, busy, onChan
           " · výšková " + fmt(claim.calculation.heightLossDeductionM / 1000, "km") : "Diamond Distance · 500 km"}</small></div>
       <div><span>Převýšení v úseku</span><strong>{fmt(result.statistics.gain?.gainM, "m")}</strong>
         <small>Od vypnutí · do zvoleného konce</small></div>
-      <div><span>Sada pravidel</span><strong className="text-metric">{ruleStatuses[result.rules.status]}</strong>
+      <div><span>Použitá pravidla</span><strong className="text-metric">{result.rules.documents.map(({ id }) => id).join(" · ")}</strong>
         <small>Formální uznání neověřeno</small></div>
     </div>
 
@@ -357,11 +353,8 @@ export function FlightView({ flight, result, calibration, archived, busy, onChan
           <p className="break-all numeric">SHA-256 {flight.sha256}</p>
         </details>
         <details><summary>Dokumenty a věcné kontroly</summary>
-          <p>{ruleStatuses[result.rules.status]} · {result.rules.rulesCheckedAt ?? "Bez záznamu kontroly"}</p>
           <ul>{result.rules.documents.map((document) =>
-            <li key={document.id}>{document.id} · vydání {document.edition} · {
-              document.localStatus === "verified" ? "SHA-256 ověřeno"
-                : document.localStatus === "hash_mismatch" ? "neshodný SHA-256" : "PDF nepřiloženo"}</li>)}</ul>
+            <li key={document.id}>{document.id} · {document.edition}</li>)}</ul>
           <dl className="checks">
             <div><dt>G-podpis</dt><dd>Neověřen</dd></div>
             <div><dt>Předletová deklarace</dt><dd>{flight.originalDeclaration ? "Zaznamenána, k ověření" : "Chybí"}</dd></div>

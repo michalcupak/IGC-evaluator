@@ -6,6 +6,10 @@ test("přehled výkonů propojuje fixy s barogramem a obnovuje volby z JSON", as
   const chooser = page.waitForEvent("filechooser");
   await page.getByRole("button", { name: "Vybrat IGC", exact: true }).click();
   await (await chooser).setFiles("references/flight/559vfap1.igc");
+  await expect(page.getByText("SC3-2025 · SC3B-AL15 · SC3C-2024a", { exact: true })).toBeVisible();
+  await expect(page.getByText("Ověřit místní sadu pravidel", { exact: true })).toHaveCount(0);
+  await page.getByText("Dokumenty a věcné kontroly", { exact: true }).click();
+  await expect(page.getByText("SC3B-AL15 · Edition 3, amendments 1–15", { exact: true })).toBeVisible();
   const panel = page.getByRole("region", { name: "Přehled výkonů" });
   const silver = panel.getByRole("row").filter({ hasText: "Stříbrná vzdálenost" });
   const height = panel.getByRole("row").filter({ hasText: "Stříbrné převýšení" });
@@ -25,6 +29,8 @@ test("přehled výkonů propojuje fixy s barogramem a obnovuje volby z JSON", as
   const saved = await downloading;
   const buffer = await readFile((await saved.path())!);
   const json = JSON.parse(String(buffer));
+  expect(json.rules.policy).toBe("implemented_editions");
+  expect(json.rules.documents.map(({ id }: { id: string }) => id)).toEqual(["SC3-2025", "SC3B-AL15", "SC3C-2024a"]);
   expect(json.selections.performances.rollStartFixIndex).toBe(0);
   expect(json.performances.claims).toHaveLength(10);
   expect(json.performances.claims.find(({ id }: { id: string }) => id === "silver_height").points).toHaveLength(2);

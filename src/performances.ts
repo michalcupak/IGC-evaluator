@@ -3,7 +3,7 @@ import { gapSummary, positionGapTimes, requirePosition } from "./flight-analysis
 import { conflictingPositionTimes, coveredDuplicatePositionEnds, fixReference, isCoveredFixTime, isPositionFix, isTimedFix, recordedEvidence,
   type Heights, type PositionFix, type TimedFix } from "./flight-evidence.js";
 import type { ImportedIgc } from "./igc.js";
-import { diamondProfile, type rulesAtEvaluation } from "./m3-rules.js";
+import { diamondProfile } from "./m3-rules.js";
 import { compareDistance, compareMeasuredDistance, declaredDistances, releaseDistances, type DistanceTrack, type DistanceVariant,
   type HeightSource, type PerformancePoint, type PointEvidence } from "./performance-distance.js";
 
@@ -111,8 +111,7 @@ function calibrationEvidence(
 
 export function evaluatePerformances(
   flight: ImportedIgc, positions: readonly PositionFix[], release: PositionFix | null, end: TimedFix | null, heights: Heights,
-  choices: PerformanceSelections | undefined, calibration: ConfirmedCalibration | null,
-  rules: ReturnType<typeof rulesAtEvaluation>, asOf: string,
+  choices: PerformanceSelections | undefined, calibration: ConfirmedCalibration | null, asOf: string,
 ) {
   const roll = choices?.rollStartFixIndex == null ? null : requirePosition(flight, choices.rollStartFixIndex, "Začátek rozjezdu");
   const landing = choices?.landingFixIndex == null ? null : requirePosition(flight, choices.landingFixIndex, "Přistání");
@@ -277,7 +276,6 @@ export function evaluatePerformances(
       ? continuityIssueAt(evidenceTo, lastPoint?.directionAfter?.lineNumber ?? lineBounds(lastProof)[1]) : null;
     const nominated = choices?.finishFixIndices?.[profile.id as keyof NonNullable<PerformanceSelections["finishFixIndices"]>] ?? null;
     const blockers = [
-      ...(rules.status === "verified_current" ? [] : ["Pro okamžik vyhodnocení chybí ověřená aktuální sada pravidel."]),
       ...(release === null ? ["Chybí zvolené vypnutí."] : []),
       ...(bound === null ? ["Chybí vybraný konec bezmotorového úseku."] : []),
       ...(landing && !usableLanding ? ["Přistání musí následovat po vypnutí."] : []),

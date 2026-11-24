@@ -26,8 +26,8 @@ Cílový rozsah zahrnuje v M4 import kalibračních skenů podle `docs/CALIBRATI
 - Pravidla musí mít dokument, vydání, rozsah použitelnosti a ustanovení. Neodvozuj je z paměti modelu, chování jediného vzoru nebo názvu kalkulátoru.
 - Původní deklaraci čti z C-záznamů; pozdější L-záznamy ji nesmějí přepsat. Zvolenou hodnocenou trať a pořadí ukládej odděleně. Geometrii zón určuje profil pravidel a zvolená trať, nikoli nastavení loggeru.
 - Nepoužívej univerzální pětiletou platnost kalibrace ani automatickou náhradu tlakové výšky GNSS. Použitelnost výškového zdroje, kalibrace a loggeru závisí na druhu výkonu.
-- Podle požadavku uživatele každé nové hodnocení používá nejnovější účinnou Sekci 3 a relevantní annexy k okamžiku vyhodnocení (`latest_at_evaluation`), i pro historický let. Datum letu nevybírá starší pravidla. Eviduj přesná vydání a ověření aktuálnosti podle `docs/RULES_SOURCES.md`.
-- Nové PDF samo neaktualizuje algoritmus. Nové vydání nejprve vyhodnoť vůči implementaci a testům. Bez ověření aktuálnosti neoznačuj lokální sadu jako nejnovější; neúplná aktualizace nesmí vytvořit zdánlivě potvrzený výsledek.
+- Nové hodnocení používá vydání pravidel podporovaná verzí jádra (`implemented_editions`). Zobraz a ulož přesné verze dokumentů podle `docs/RULES_SOURCES.md`. Datum letu slouží jako vstup tam, kde to pravidlo vyžaduje.
+- Nová vydání vyhodnoť vůči implementaci a testům při aktualizaci programu. V historii archivovaných hodnocení zachovej jejich původní údaje a vydání.
 - Původní Excel slouží jako zdroj ručních voleb a starého výsledku. Očekávaný výsledek podle nových pravidel eviduj samostatně; rozdíly dolož, nevynucuj shodu se starým výsledkem.
 - Chybějící předpis či nejasný výklad označ konkrétně. Zadrž pouze dotčený závěr a pokračuj v nezávislé práci. Nepředstírej podporu všech odznaků a rekordů.
 - Kontrola G-podpisu, chodu motoru a formální uznání výkonu mají samostatné stavy; nepovažuj neprovedenou kontrolu za úspěšnou.
