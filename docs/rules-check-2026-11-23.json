@@ -1,0 +1,18 @@
+{
+  "checkedAt": "2026-11-23T13:31:00Z",
+  "source": "https://www.fai.org/page/documents-0",
+  "documents": [
+    {
+      "id": "SC3-2025",
+      "sha256": "4a234d39448af25c527ef7e9f26ac208b886eac8ab6c11240216254264e70894"
+    },
+    {
+      "id": "SC3B-AL15",
+      "sha256": "b105427df970eeebade033d68d630b2143e46baebce18cda3f07c578c92a9e49"
+    },
+    {
+      "id": "SC3C-2024a",
+      "sha256": "810753eab1bd5fc12387f31f8413f588b3ab48bb0d41cb49cc9dae7f74fa3d3b"
+    }
+  ]
+}

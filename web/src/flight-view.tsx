@@ -2,11 +2,13 @@ import { useState } from "react";
 import type { ConfirmedCalibration } from "../../src/calibration.js";
 import type { EvaluationSelections, EvaluationSnapshot, ReleaseSelection } from "../../src/evaluation.js";
 import type { GroundEvent } from "../../src/excel-fields.js";
-import { isPositionFix } from "../../src/flight-evidence.js";
+import { isPositionFix, isTimedFix } from "../../src/flight-evidence.js";
 import type { Coordinates } from "../../src/geodesy.js";
 import type { IgcFix } from "../../src/igc.js";
+import type { DistanceVariant } from "../../src/performance-distance.js";
 import { pressureHeights } from "../../src/pressure.js";
 import { FlightMap, FlightProfile, fixFocus, type Focus, type WindowRange } from "./flight-plots.js";
+import { PerformancePanel } from "./performance-panel.js";
 import type { FlightData } from "./flight-worker.js";
 import { fmt, km } from "./ui.js";
 
@@ -57,6 +59,7 @@ export function FlightView({ flight, result, calibration, archived, busy, onChan
   const [current, setCurrent] = useState<Focus | null>(null);
   const [range, setRange] = useState<WindowRange | null>(null);
   const [evidence, setEvidence] = useState<FixEvidence | null>(null);
+  const [performanceMap, setPerformanceMap] = useState<{ revision: number; variant: DistanceVariant | null } | null>(null);
   const first = flight.fixes.find((fix) => fix.time?.elapsedSeconds != null);
   const last = flight.fixes.findLast((fix) => fix.time?.elapsedSeconds != null);
   const focus = current ?? (first ? fixFocus(first) : null);
@@ -65,6 +68,7 @@ export function FlightView({ flight, result, calibration, archived, busy, onChan
   const course = claim?.course;
   const chosen = course?.selected;
   const { selections } = result;
+  const activeVariant = performanceMap?.revision === result.revision ? performanceMap.variant : undefined;
 
   function zoomAt(time: number, size = 180) {
     const from = first?.time?.elapsedSeconds ?? time;
@@ -84,9 +88,14 @@ export function FlightView({ flight, result, calibration, archived, busy, onChan
   }
 
   function selectEvidence(next: FixEvidence) {
+    const selectedFix = next.kind === "recorded" ? flight.fixes[next.fixIndex] : null;
+    const hasUsableCoordinates = selectedFix && isPositionFix(selectedFix) &&
+      !result.statistics.continuity.position.conflictingFixes.some(({ elapsedSeconds }) => elapsedSeconds === next.elapsedSeconds);
     setEvidence(next);
     setCurrent({
-      elapsed: next.elapsedSeconds, coordinates: next.coordinates, kind: next.kind,
+      elapsed: next.elapsedSeconds,
+      coordinates: next.kind === "interpolated" || hasUsableCoordinates ? next.coordinates : null,
+      kind: next.kind,
       fixIndex: next.kind === "recorded" ? next.fixIndex : next.representativeFix.fixIndex,
     });
     zoomAt(next.elapsedSeconds);
@@ -111,6 +120,7 @@ export function FlightView({ flight, result, calibration, archived, busy, onChan
       evidence: chosen.finish.evidence, state: recordedStatus(chosen.finish.status) });
   }
   if (result.end) events.push({ name: "Konec úseku", evidence: result.end.evidence, state: "Ruční volba" });
+  if (result.performances?.landing) events.push({ name: "Přistání", evidence: result.performances.landing, state: "Ruční volba" });
   if (result.statistics.heights.minimum[0]) events.push({ name: "Výškové minimum",
     evidence: result.statistics.heights.minimum[0], state: "Statistika" });
   if (result.statistics.heights.maximum[0]) events.push({ name: "Výškové maximum",
@@ -132,6 +142,7 @@ export function FlightView({ flight, result, calibration, archived, busy, onChan
     ? [{ title: "Začátek bezmotorového letu z loggeru", evidence: proposal.evidence, samples: [] }]
     : []);
   const canUseFix = !!fix && focus?.kind === "recorded" && isPositionFix(fix);
+  const canUseEnd = !!fix && focus?.kind === "recorded" && isTimedFix(fix);
   const paintedRaw = evidence ? evidence.pressureRawM : fix?.pressureM;
   const paintedGnss = evidence ? evidence.gnssM : fix?.gnssM;
   const heights = calibration && pressureHeights(flight.recorder, { heightCorrectionMode: "pressure_calibrated", calibration });
@@ -167,17 +178,19 @@ export function FlightView({ flight, result, calibration, archived, busy, onChan
     </div>
 
     <div className="flight-grid">
-      <section className="panel map-panel">
+      <section className="panel map-panel" id="flight-map">
         <header className="panel-head">
           <h2>Mapa letu</h2>
           <div className="actions compact">
-            <button className="button small" onClick={() => setRange(null)} disabled={!range}>Celý let</button>
+            <button className="button small" onClick={() => { setRange(null); setPerformanceMap(null); }}
+              disabled={!range && activeVariant === undefined}>Celý let</button>
             <button className="button small" onClick={() => focus?.elapsed != null && zoomAt(focus.elapsed)}
               disabled={focus?.elapsed == null}>Okolí bodu</button>
           </div>
         </header>
-        <FlightMap {...{ flight, result, range, focus }} onFix={selectFix} />
-        <div className="plot-key map-key"><span className="raw">Letová stopa</span><span className="route">Hodnocená trať a zóny</span></div>
+        <FlightMap {...{ flight, result, range, focus }} variant={activeVariant} onFix={selectFix} />
+        <div className="plot-key map-key"><span className="raw">Letová stopa</span>
+          {activeVariant !== null && <span className="route">{activeVariant ? "Trať z přehledu výkonů" : "Hodnocená trať a zóny"}</span>}</div>
       </section>
 
       <section className="panel events-panel">
@@ -231,18 +244,33 @@ export function FlightView({ flight, result, calibration, archived, busy, onChan
           <div className="actions">
             <button className="button small" disabled={busy || !canUseFix} onClick={() => fix && setRelease(fix.index, "manual_override")}>
               Nastavit vypnutí</button>
-            <button className="button small" disabled={busy || !canUseFix}
+            <button className="button small" disabled={busy || !canUseEnd}
               onClick={() => fix && onChange({ ...selections, endFixIndex: fix.index })}>Konec úseku zde</button>
             <button className="button small" disabled={busy || !canUseFix}
               onClick={() => fix && onChange({ ...selections, distanceOrigin: { kind: "fix", fixIndex: fix.index } })}>Počátek měření zde</button>
             <button className="button small" disabled={busy || !canUseFix}
               onClick={() => fix && onExportFix("takeoff", fix.index)}>Vzlet pro Excel</button>
             <button className="button small" disabled={busy || !canUseFix}
-              onClick={() => fix && onExportFix("landing", fix.index)}>Přistání pro Excel</button>
+              onClick={() => fix && onExportFix("landing", fix.index)}>Přistání zde</button>
           </div>
         </div>
       </section>
     </div>
+
+    <PerformancePanel results={result.performances} choices={selections.performances} busy={busy}
+      focusedFixIndex={canUseFix ? fix!.index : null}
+      canChooseRoll={canUseFix && (!selections.release || fix!.index < selections.release.fixIndex)}
+      onChange={(performances) => onChange({ ...selections, performances })}
+      onPoint={(point, variant) => {
+        setPerformanceMap({ revision: result.revision, variant });
+        selectEvidence(point.evidence);
+        document.getElementById("flight-map")?.scrollIntoView();
+      }}
+      onVariant={(variant) => {
+        setPerformanceMap({ revision: result.revision, variant });
+        setRange(null);
+        document.getElementById("flight-map")?.scrollIntoView();
+      }} />
 
     <div className="inspection-grid">
       <section className="panel">

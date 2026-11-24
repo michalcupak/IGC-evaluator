@@ -66,7 +66,7 @@ test("M5 stáhne oba režimy z hodnocení a oddělí historii i dva různé lety
     name: rawArchive.name, mimeType: "application/json",
     buffer: Buffer.from(JSON.stringify({ ...saved, excelExports: [oldExport] })),
   });
-  await expect(page.getByText(/Uložená revize 2 z/)).toBeVisible();
+  await expect(page.getByText(/Uložená revize 3 z/)).toBeVisible();
   const fixture = JSON.parse(await readFile("fixtures/calibration-FAP-2023.json", "utf8"));
   const draft = draftFromVerifiedJson(fixture, "FAP-M5");
   const source = draft.source!;
@@ -86,7 +86,7 @@ test("M5 stáhne oba režimy z hodnocení a oddělí historii i dva různé lety
   const updated = JSON.parse(String((await download(page, "Uložit hodnocení")).bytes));
   expect(updated.excelExports).toHaveLength(2);
   expect(updated.excelExports[0]).toEqual(oldExport);
-  expect(updated.excelExports[1].evaluationRevision).toBe(3);
+  expect(updated.excelExports[1].evaluationRevision).toBe(4);
   expect(updated.excelExports[1].appliedCalibrationRef.calibrationSha256).toBe(custom.calibrationSha256);
   expect(updated.excelExports[1].workbookSha256).toBe(createHash("sha256").update(calibrated.bytes).digest("hex"));
   const calParts = unzipSync(calibrated.bytes);

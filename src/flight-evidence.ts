@@ -1,5 +1,5 @@
 import { destinationWgs84, inverseWgs84 } from "./geodesy.js";
-import { hasUsablePosition, type IgcFix } from "./igc.js";
+import { hasUsablePosition, recordedFixClockSeconds, type IgcFix } from "./igc.js";
 import type { pressureHeights } from "./pressure.js";
 
 export type TimedFix = IgcFix & { readonly time: NonNullable<IgcFix["time"]> & { readonly elapsedSeconds: number } };
@@ -12,6 +12,29 @@ export function isTimedFix(fix: IgcFix): fix is TimedFix {
 
 export function isPositionFix(fix: IgcFix): fix is PositionFix {
   return hasUsablePosition(fix);
+}
+
+export function isCoveredFixTime(fix: IgcFix, before: TimedFix, after: TimedFix) {
+  if (isTimedFix(fix)) {
+    return fix.time.elapsedSeconds === before.time.elapsedSeconds || fix.time.elapsedSeconds === after.time.elapsedSeconds;
+  }
+  if (fix.time !== null || after.time.elapsedSeconds - before.time.elapsedSeconds >= 86_400) return false;
+  // The surrounding usable records establish which day the raw clock belongs to.
+  const clock = recordedFixClockSeconds(fix);
+  return clock === before.time.secondsOfDay || clock === after.time.secondsOfDay;
+}
+
+export function coveredDuplicatePositionEnds(positions: readonly PositionFix[], source: readonly IgcFix[]) {
+  const ends = new Set<number>();
+  for (let i = 1; i < positions.length; i++) {
+    const before = positions[i - 1]!;
+    const after = positions[i]!;
+    const skippedCount = after.index - before.index - 1;
+    if (skippedCount <= 0) continue;
+    const skipped = source.slice(before.index + 1, after.index);
+    if (skipped.length === skippedCount && skipped.every((fix) => isCoveredFixTime(fix, before, after))) ends.add(after.index);
+  }
+  return ends;
 }
 
 export function conflictingPositionTimes(positions: readonly PositionFix[]) {

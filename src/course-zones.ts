@@ -1,3 +1,4 @@
+import type { PositionGapTimes } from "./flight-analysis.js";
 import {
   conflictingPositionTimes, fixReference, fractionTime, interpolatedEvidence, recordedEvidence,
   type Heights, type PositionFix,
@@ -18,6 +19,7 @@ function bearing(degrees: number) {
 interface Frame {
   readonly center: Coordinates;
   readonly forwardAzimuthDeg: number;
+  readonly sectorAvailable?: boolean;
 }
 
 interface Vector {
@@ -25,10 +27,31 @@ interface Vector {
   readonly y: number;
 }
 
-function project(frame: Frame, coordinates: Coordinates): Vector {
-  const inverse = inverseWgs84(frame.center, coordinates);
+function orientedProjection(frame: Frame, inverse: ReturnType<typeof inverseWgs84>): Vector {
   const angle = (inverse.initialAzimuthDeg - frame.forwardAzimuthDeg) * radians;
   return { x: inverse.distanceM * Math.cos(angle), y: inverse.distanceM * Math.sin(angle) };
+}
+
+function project(frame: Frame, coordinates: Coordinates) {
+  return orientedProjection(frame, inverseWgs84(frame.center, coordinates));
+}
+
+export function cachedProjection() {
+  const centers = new Map<string, WeakMap<Coordinates, ReturnType<typeof inverseWgs84>>>();
+  return (frame: Frame, coordinates: Coordinates) => {
+    const key = frame.center.lat + ":" + frame.center.lon;
+    let cache = centers.get(key);
+    if (!cache) {
+      cache = new WeakMap();
+      centers.set(key, cache);
+    }
+    let inverse = cache.get(coordinates);
+    if (!inverse) {
+      inverse = inverseWgs84(frame.center, coordinates);
+      cache.set(coordinates, inverse);
+    }
+    return orientedProjection(frame, inverse);
+  };
 }
 
 function unproject(frame: Frame, { x, y }: Vector) {
@@ -39,17 +62,20 @@ function unproject(frame: Frame, { x, y }: Vector) {
 type ReviewReason = "gap_or_missing_fix" | "repeated_short_gap" | "conflicting_duplicate_position" | "projection_ambiguity";
 
 function segmentReview(
-  before: PositionFix, after: PositionFix, conflicts: ReadonlySet<number>, shortGapEnds: ReadonlySet<number>,
+  before: PositionFix, after: PositionFix, conflicts: ReadonlySet<number>, gapTimes: PositionGapTimes | undefined,
+  coveredDuplicateEnds: ReadonlySet<number> | undefined,
 ) {
   const reasons: ReviewReason[] = [];
   const dt = after.time.elapsedSeconds - before.time.elapsedSeconds;
-  if (after.index !== before.index + 1 || dt > profile.gapReviewSeconds || dt < 0) {
+  const endTime = after.time.elapsedSeconds;
+  if ((after.index !== before.index + 1 && !coveredDuplicateEnds?.has(after.index)) ||
+      dt > profile.gapReviewSeconds || dt < 0 || (dt > 0 && gapTimes?.unavailable.has(endTime))) {
     reasons.push("gap_or_missing_fix");
   }
   if (conflicts.has(before.time.elapsedSeconds) || conflicts.has(after.time.elapsedSeconds)) {
     reasons.push("conflicting_duplicate_position");
   }
-  if (shortGapEnds.has(after.index)) reasons.push("repeated_short_gap");
+  if (dt > 0 && gapTimes?.repeated.has(endTime)) reasons.push("repeated_short_gap");
   return reasons;
 }
 
@@ -75,21 +101,24 @@ function sectorProjectionNeedsReview(p: Vector, q: Vector, before: PositionFix, 
 }
 
 export function courseFrames(points: readonly [Coordinates, Coordinates, Coordinates, Coordinates]) {
-  const [start, first, second, finish] = points;
-  const legs = [inverseWgs84(start, first), inverseWgs84(first, second), inverseWgs84(second, finish)];
-  if (legs.some(({ distanceM }) => distanceM === 0)) return null;
-  const sectors = [
-    outsideBisector(legs[0]!.finalAzimuthDeg + 180, legs[1]!.initialAzimuthDeg),
-    outsideBisector(legs[1]!.finalAzimuthDeg + 180, legs[2]!.initialAzimuthDeg),
-  ];
-  if (sectors[0] === null || sectors[1] === null) return null;
+  const frames = distanceCourseFrames(points);
+  if (!frames || frames.turns.some(({ sectorAvailable }) => !sectorAvailable)) return null;
+  return { ...frames, turns: [frames.turns[0]!, frames.turns[1]!] as const };
+}
+
+export function distanceCourseFrames(points: readonly Coordinates[]) {
+  const legs = points.slice(1).map((point, index) => inverseWgs84(points[index]!, point));
+  const first = legs[0];
+  const last = legs.at(-1);
+  if (!first || !last || legs.some(({ distanceM }) => distanceM === 0)) return null;
+  const turns = points.slice(1, -1).map((center, index) => {
+    const forwardAzimuthDeg = outsideBisector(legs[index]!.finalAzimuthDeg + 180, legs[index + 1]!.initialAzimuthDeg);
+    return { center, forwardAzimuthDeg: forwardAzimuthDeg ?? 0, sectorAvailable: forwardAzimuthDeg !== null };
+  });
   return {
-    start: { center: start, forwardAzimuthDeg: bearing(legs[0]!.initialAzimuthDeg) },
-    finish: { center: finish, forwardAzimuthDeg: bearing(legs[2]!.finalAzimuthDeg) },
-    turns: [
-      { center: first, forwardAzimuthDeg: sectors[0]! },
-      { center: second, forwardAzimuthDeg: sectors[1]! },
-    ] as const,
+    start: { center: points[0]!, forwardAzimuthDeg: bearing(first.initialAzimuthDeg) },
+    finish: { center: points.at(-1)!, forwardAzimuthDeg: bearing(last.finalAzimuthDeg) },
+    turns,
     legsM: legs.map(({ distanceM }) => distanceM),
   };
 }
@@ -108,9 +137,11 @@ function lineSide(x: number) {
 
 export function lineCrossings(
   positions: readonly PositionFix[], frame: Frame, role: "start" | "finish", heights: Heights,
-  shortGapEnds: ReadonlySet<number> = new Set(),
+  gapTimes?: PositionGapTimes,
+  projection = project,
+  coveredDuplicateEnds?: ReadonlySet<number>,
 ) {
-  const points = positions.map((fix) => project(frame, fix.coordinates));
+  const points = positions.map((fix) => projection(frame, fix.coordinates));
   const conflicts = conflictingPositionTimes(positions);
   const zone = { ...frame, type: "line", lengthM: profile.lineLengthM } as const;
   const candidates = [];
@@ -121,14 +152,14 @@ export function lineCrossings(
     const after = positions[i]!;
     if (lineSide(p.x) !== -1 || lineSide(q.x) < 0 || after.time.elapsedSeconds <= before.time.elapsedSeconds) continue;
     let directionAfter = null;
-    const reviewReasons = new Set(segmentReview(before, after, conflicts, shortGapEnds));
+    const reviewReasons = new Set(segmentReview(before, after, conflicts, gapTimes, coveredDuplicateEnds));
     if (lineSide(q.x) === 0) {
       let next = i + 1;
       while (next < points.length && lineSide(points[next]!.x) === 0) next++;
       if (next === points.length || lineSide(points[next]!.x) !== 1) continue;
       if (points.slice(i, next).some(({ y }) => Math.abs(y) > profile.lineLengthM / 2 + boundaryToleranceM)) continue;
       for (let j = i; j < next; j++) {
-        for (const reason of segmentReview(positions[j]!, positions[j + 1]!, conflicts, shortGapEnds)) {
+        for (const reason of segmentReview(positions[j]!, positions[j + 1]!, conflicts, gapTimes, coveredDuplicateEnds)) {
           reviewReasons.add(reason);
         }
       }
@@ -194,9 +225,11 @@ function entry(before: PositionFix, after: PositionFix, [start, end]: Interval):
 }
 
 export function observeTurnpoint(
-  positions: readonly PositionFix[], frame: Frame, shortGapEnds: ReadonlySet<number> = new Set(),
+  positions: readonly PositionFix[], frame: Frame, gapTimes?: PositionGapTimes,
+  projection = project,
+  coveredDuplicateEnds?: ReadonlySet<number>,
 ) {
-  const projected = positions.map((fix) => ({ fix, vector: project(frame, fix.coordinates) }));
+  const projected = positions.map((fix) => ({ fix, vector: projection(frame, fix.coordinates) }));
   const conflicts = conflictingPositionTimes(positions);
   const cylinder: Entry[] = [];
   const sector: Entry[] = [];
@@ -207,14 +240,14 @@ export function observeTurnpoint(
     if (previous && fix.time.elapsedSeconds > previous.fix.time.elapsedSeconds) {
       for (const [kind, interval] of [
         ["cylinder", cylinderInterval(previous.vector, vector)],
-        ["sector", sectorInterval(previous.vector, vector)],
+        ["sector", frame.sectorAvailable === false ? null : sectorInterval(previous.vector, vector)],
       ] as const) {
         if (!interval) continue;
         if (kind === "cylinder" && !canReachFiniteZone(previous.vector, vector, previous.fix, fix, profile.cylinderRadiusM)) {
           continue;
         }
         const segment = entry(previous.fix, fix, interval);
-        const reasons = segmentReview(previous.fix, fix, conflicts, shortGapEnds);
+        const reasons = segmentReview(previous.fix, fix, conflicts, gapTimes, coveredDuplicateEnds);
         if (kind === "sector" && sectorProjectionNeedsReview(previous.vector, vector, previous.fix, fix)) {
           reasons.push("projection_ambiguity");
         }
@@ -224,7 +257,8 @@ export function observeTurnpoint(
     }
     const recorded = entry(fix, fix, [0, 0]);
     for (const [kind, inside] of [
-      ["cylinder", cylinderInterval(vector, vector)], ["sector", sectorInterval(vector, vector)],
+      ["cylinder", cylinderInterval(vector, vector)],
+      ["sector", frame.sectorAvailable === false ? null : sectorInterval(vector, vector)],
     ] as const) {
       if (!inside) continue;
       if (conflicts.has(fix.time.elapsedSeconds)) uncertainFixes.push({ fix, kind, reason: "conflicting_duplicate_position" });
@@ -261,7 +295,7 @@ export function turnProof(observation: TurnObservation, after: number, before: n
   return cylinder ? { ...cylinder, kind: "cylinder" } : null;
 }
 
-function turnEvidence(observation: TurnObservation, proof: TurnProof, heights: Heights) {
+export function turnEvidence(observation: TurnObservation, proof: TurnProof, heights: Heights) {
   const { before, after } = proof.entry;
   if (proof.time === before.time.elapsedSeconds) return recordedEvidence(before, heights);
   if (proof.time === after.time.elapsedSeconds) return recordedEvidence(after, heights);

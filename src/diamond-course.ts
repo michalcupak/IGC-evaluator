@@ -1,7 +1,8 @@
 import {
   courseFrames, describeTurnpoint, lineCrossings, observeTurnpoint, turnProof, type TurnObservation, type TurnProof,
 } from "./course-zones.js";
-import type { Heights, PositionFix } from "./flight-evidence.js";
+import type { PositionGapTimes } from "./flight-analysis.js";
+import { coveredDuplicatePositionEnds, type Heights, type PositionFix, type TimedFix } from "./flight-evidence.js";
 import type { ImportedIgc } from "./igc.js";
 import { diamondProfile } from "./m3-rules.js";
 
@@ -33,7 +34,7 @@ function preferSectors(turns: readonly [TurnObservation, TurnObservation], start
 
 export function searchDiamondCourse(
   flight: ImportedIgc, positions: readonly PositionFix[], heights: Heights, selection: CourseSelection,
-  release: PositionFix | null, end: PositionFix | null, shortGapEnds: ReadonlySet<number>,
+  release: PositionFix | null, end: TimedFix | null, gapTimes: PositionGapTimes,
 ) {
   const original = flight.originalDeclaration?.route;
   const [firstIndex, secondIndex] = selection.turnpointOrder;
@@ -50,11 +51,12 @@ export function searchDiamondCourse(
   const frames = courseFrames([route[0].coordinates, route[1].coordinates, route[2].coordinates, route[3].coordinates]);
   if (!frames) return { status: "unsupported", reason: "degenerate_leg_or_sector", route, selected: null, courseM: null } as const;
 
-  const starts = lineCrossings(positions, frames.start, "start", heights, shortGapEnds);
-  const finishes = lineCrossings(positions, frames.finish, "finish", heights, shortGapEnds);
+  const coveredDuplicateEnds = coveredDuplicatePositionEnds(positions, flight.fixes);
+  const starts = lineCrossings(positions, frames.start, "start", heights, gapTimes, undefined, coveredDuplicateEnds);
+  const finishes = lineCrossings(positions, frames.finish, "finish", heights, gapTimes, undefined, coveredDuplicateEnds);
   const turns = [
-    observeTurnpoint(positions, frames.turns[0], shortGapEnds),
-    observeTurnpoint(positions, frames.turns[1], shortGapEnds),
+    observeTurnpoint(positions, frames.turns[0], gapTimes, undefined, coveredDuplicateEnds),
+    observeTurnpoint(positions, frames.turns[1], gapTimes, undefined, coveredDuplicateEnds),
   ] as const;
   const endTime = end?.time.elapsedSeconds ?? positions.at(-1)?.time.elapsedSeconds ?? 0;
   const startTime = release?.time.elapsedSeconds ?? null;

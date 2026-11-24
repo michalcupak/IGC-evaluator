@@ -11,12 +11,13 @@ import type { DistanceOrigin } from "./flight-analysis.js";
 import { isPositionFix } from "./flight-evidence.js";
 import { importIgc, type ImportedIgc } from "./igc.js";
 import { ruleDocuments, type LocalRuleFiles } from "./m3-rules.js";
+import type { PerformanceSelections } from "./performances.js";
 import type { HeightSelection } from "./pressure.js";
 import { sha256Hex } from "./sha256.js";
 
 const referenceIgc = new URL("../references/flight/559vfap1.igc", import.meta.url);
 const referenceFixture = new URL("../fixtures/expected-559vfap1.json", import.meta.url);
-const coreVersion = "m3-1";
+const coreVersion = "m6-10";
 
 function indexArgument(text: string, flag: string) {
   const value = Number(text);
@@ -63,6 +64,8 @@ const usage = [
   "Volby: --confirm-release-fix INDEX --origin release|declared_start|fix:INDEX|none",
   "       --turnpoint-order 1,2|2,1 --start ID|auto --finish ID|auto",
   "       --mode pressure_raw|pressure_calibrated --calibration JSON --rules-check JSON",
+  "       --roll-fix INDEX|none --landing-fix INDEX|none --silver-gold-height pressure|gnss-pr",
+  "       --performance-finish gold_distance|diamond_distance|diploma:INDEX|none (opakovatelná volba)",
   "Archiv: --open JSON. Nová revize: --previous JSON --write NOVY_JSON. V obou případech přiložte IGC.",
 ].join("\n");
 
@@ -75,6 +78,8 @@ export async function runEvaluationCommand(args: string[]) {
       "end-fix": { type: "string" }, origin: { type: "string" }, "turnpoint-order": { type: "string" },
       start: { type: "string" }, finish: { type: "string" }, mode: { type: "string" },
       calibration: { type: "string" }, "rules-check": { type: "string" },
+      "roll-fix": { type: "string" }, "landing-fix": { type: "string" }, "silver-gold-height": { type: "string" },
+      "performance-finish": { type: "string", multiple: true },
       write: { type: "string" }, open: { type: "string" }, previous: { type: "string" },
     },
   });
@@ -122,6 +127,31 @@ export async function runEvaluationCommand(args: string[]) {
   const startId = values.start === "auto" ? null : values.start ?? (unchangedOrder ? previousCourse?.startId ?? null : null);
   const finishId = values.finish === "auto" ? null : values.finish ?? (unchangedOrder ? previousCourse?.finishId ?? null : null);
   const distanceOrigin = values.origin !== undefined ? originArgument(values.origin) : previous?.selections.distanceOrigin ?? null;
+  const previousPerformance = previous?.selections.performances;
+  const roll = values["roll-fix"];
+  const landing = values["landing-fix"];
+  const silverGold = values["silver-gold-height"];
+  if (silverGold !== undefined && silverGold !== "pressure" && silverGold !== "gnss-pr") {
+    throw new Error("--silver-gold-height přijímá pressure nebo gnss-pr (PR bez použitelné barometrické výšky).");
+  }
+  const finishFixIndices = { ...previousPerformance?.finishFixIndices };
+  for (const option of values["performance-finish"] ?? []) {
+    const [profile, fix, extra] = option.split(":");
+    if ((profile !== "gold_distance" && profile !== "diamond_distance" && profile !== "diploma") || fix === undefined || extra !== undefined) {
+      throw new Error("--performance-finish vyžaduje název nároku následovaný :INDEX nebo :none.");
+    }
+    if (fix === "none") delete finishFixIndices[profile];
+    else finishFixIndices[profile] = indexArgument(fix, "--performance-finish");
+  }
+  const performances: PerformanceSelections | undefined =
+    previousPerformance || roll !== undefined || landing !== undefined || silverGold !== undefined || values["performance-finish"] !== undefined ? {
+      rollStartFixIndex: roll === "none" ? null : roll !== undefined ? indexArgument(roll, "--roll-fix")
+        : previousPerformance?.rollStartFixIndex ?? null,
+      gnssPositionRecorder: silverGold === undefined ? previousPerformance?.gnssPositionRecorder ?? false : silverGold === "gnss-pr",
+      landingFixIndex: landing === "none" ? null : landing !== undefined ? indexArgument(landing, "--landing-fix")
+        : previousPerformance?.landingFixIndex ?? null,
+      finishFixIndices,
+    } : undefined;
 
   const mode = values.mode ?? previous?.heightCorrectionMode ?? "pressure_raw";
   if (mode !== "pressure_raw" && mode !== "pressure_calibrated") throw new Error("Neznámý výškový režim.");
@@ -143,7 +173,8 @@ export async function runEvaluationCommand(args: string[]) {
   ]);
   const result = evaluateDiamondFlight(flight, {
     id: previous?.id ?? randomUUID(), evaluationAsOf: new Date().toISOString(), coreVersion, previous,
-    selections: { release, endFixIndex, distanceOrigin, course: { turnpointOrder, startId, finishId } },
+    selections: { release, endFixIndex, distanceOrigin, course: { turnpointOrder, startId, finishId },
+      ...(performances ? { performances } : {}) },
     heightSelection, localRuleFiles, rulesCheck,
   });
   const json = JSON.stringify(result, null, 2);

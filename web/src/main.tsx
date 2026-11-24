@@ -6,6 +6,7 @@ import { readEvaluationArchive, validateRulesCheck } from "../../src/evaluation-
 import type { EvaluationSelections, EvaluationSnapshot } from "../../src/evaluation.js";
 import type { ExcelExportRecord } from "../../src/excel-evaluation.js";
 import { readExcelInputs, type ExcelInputs } from "../../src/excel-fields.js";
+import { isPositionFix } from "../../src/flight-evidence.js";
 import { ruleDocuments, type LocalRuleFiles, type ManualRulesCheck } from "../../src/m3-rules.js";
 import { sha256Hex } from "../../src/sha256.js";
 import { CalibrationPanel, calibrationLabel } from "./calibration-panel.js";
@@ -24,6 +25,11 @@ type Snapshot = EvaluationSnapshot & {
   readonly excelExports?: readonly ExcelExportRecord[];
 };
 type Session = { readonly flight: FlightData; readonly name: string; readonly result: Snapshot; readonly archiveViewId: string | null };
+
+function withLanding(selections: EvaluationSelections, landingFixIndex: number | null): EvaluationSelections {
+  return { ...selections, performances: { rollStartFixIndex: null, gnssPositionRecorder: false,
+    ...selections.performances, landingFixIndex } };
+}
 type View = "flight" | "calibration";
 const keyFor = (record: CalibrationRecord) => record.calibrationSha256;
 const emptyExcelInputs = readExcelInputs(undefined);
@@ -147,13 +153,16 @@ function App() {
 
   async function evaluate(
     selections: EvaluationSelections, calibration: CalibrationRecord | null,
-    localRuleFiles = ruleFiles, check = rulesCheck,
+    localRuleFiles = ruleFiles, check = rulesCheck, inputs = session?.result.excelInputs,
   ) {
     if (!session || !engine.current) return;
     const previous = session.result;
+    const earlierLanding = inputs?.landing == null ? null : session.flight.fixes[inputs.landing];
+    const nextSelections = selections.performances?.landingFixIndex === undefined && earlierLanding && isPositionFix(earlierLanding)
+      ? withLanding(selections, earlierLanding.index) : selections;
     const result = await engine.current.evaluate({ id: previous.id, previous,
-      calibration, selections, evaluationAsOf: new Date().toISOString(), localRuleFiles, rulesCheck: check });
-    setSession({ ...session, result: { ...result, excelInputs: previous.excelInputs, excelExports: previous.excelExports },
+      calibration, selections: nextSelections, evaluationAsOf: new Date().toISOString(), localRuleFiles, rulesCheck: check });
+    setSession({ ...session, result: { ...result, excelInputs: inputs, excelExports: previous.excelExports },
       archiveViewId: null });
     setExcelStatus({ error: "", notice: "" });
   }
@@ -225,20 +234,28 @@ function App() {
   }
 
   const savedExcelInputs = session?.result.excelInputs;
+  const performanceLanding = session?.result.selections.performances?.landingFixIndex ?? null;
   const { inputs: excelInputs, problem: excelInputProblem } = useMemo(() => {
     try {
       readExcelInputs(savedExcelInputs);
-      return { inputs: savedExcelInputs ?? emptyExcelInputs, problem: "" };
+      return { inputs: savedExcelInputs ?? { ...emptyExcelInputs, landing: performanceLanding }, problem: "" };
     } catch (cause) {
       return { inputs: emptyExcelInputs, problem: errorMessage(cause) };
     }
-  }, [savedExcelInputs]);
+  }, [savedExcelInputs, performanceLanding]);
   const savedExcelExports = session?.result.excelExports;
   const excelHistoryProblem = savedExcelExports !== undefined && !Array.isArray(savedExcelExports)
     ? "Seznam historických exportů v tomto archivu má neplatný formát." : "";
 
   function updateExcelInputs(inputs: ExcelInputs) {
     if (!session) return;
+    const landing = inputs.landing === null ? null : session.flight.fixes[inputs.landing];
+    if (inputs.landing !== excelInputs.landing && inputs.landing !== performanceLanding &&
+        (inputs.landing === null || (landing && isPositionFix(landing)))) {
+      const selections = withLanding(session.result.selections, inputs.landing);
+      void run("Přepočítávám výkon podle přistání…", () => evaluate(selections, requireApplied(), ruleFiles, rulesCheck, inputs));
+      return;
+    }
     setSession({ ...session, result: { ...session.result, excelInputs: inputs } });
     setExcelStatus({ error: "", notice: "" });
   }

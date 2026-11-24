@@ -82,6 +82,8 @@ Hotovo: doložená shoda aplikace a Excelu pro významově stejné hodnoty; rozd
 
 Hotovo: více reálných i cílených hraničních případů prokáže správný výběr bodů, konkrétní vysvětlení a rozdíl mezi neúspěšnou variantou a nemožností použít celý let. Splněná vzdálenost jedné trati nesmí automaticky potvrdit stříbrnou vzdálenost nebo diamant na cíl. Výstup jasně uvádí rozsah podpory a stav ostatních dokladů.
 
+M6 byl uzavřen 24. listopadu 2026 s přijatým omezením kontroly úplnosti vytrvalosti. Podmínky reprodukce a výsledky ověření jsou v [dokumentaci M6](MULTI_PERFORMANCE.md#5-přijetí-m6).
+
 ## Následné rozšíření
 
 Po ověření na dalších reálných letech: rekordy a soutěžní bodování, další loggerové formáty a šablony, integrace validátoru, pomocná digitalizace skutečných kalibračních grafů a obtížných/rukopisných skenů, vlastní PDF a případné úplné nahrazení Excelu. Běžný tabulkový PDF/JPG/PNG import již patří do M4.

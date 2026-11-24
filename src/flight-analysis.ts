@@ -1,9 +1,9 @@
 import {
-  conflictingPositionTimes, fixReference, isPositionFix, isTimedFix, recordedEvidence,
+  conflictingPositionTimes, fixReference, isCoveredFixTime, isPositionFix, isTimedFix, recordedEvidence,
   type Heights, type PositionFix, type TimedFix,
 } from "./flight-evidence.js";
 import { distanceWgs84M, inverseWgs84, type Coordinates } from "./geodesy.js";
-import type { ImportedIgc } from "./igc.js";
+import { recordedFixClockSeconds, type IgcFix, type ImportedIgc } from "./igc.js";
 import { diamondProfile } from "./m3-rules.js";
 
 function utcStamp(value: string) {
@@ -90,6 +90,12 @@ export function requirePosition(flight: ImportedIgc, index: number, meaning: str
   return fix;
 }
 
+export function requireTimedFix(flight: ImportedIgc, index: number, meaning: string): TimedFix {
+  const fix = flight.fixes[index];
+  if (!fix || !isTimedFix(fix)) throw new Error(meaning + " vyžaduje fix s použitelným časem.");
+  return fix;
+}
+
 type Sample = { fix: TimedFix; heightM: number };
 
 function extrema(samples: readonly Sample[], heights: Heights) {
@@ -147,34 +153,133 @@ function largestGain(samples: readonly Sample[], heights: Heights) {
   };
 }
 
-function gapSummary(fixes: readonly TimedFix[]) {
+interface Gap {
+  before: ReturnType<typeof fixReference>;
+  after: ReturnType<typeof fixReference>;
+  seconds: number;
+  unavailableRecords?: { count: number; firstLineNumber: number; lastLineNumber: number };
+}
+
+interface FixTimeGroup {
+  first: TimedFix;
+  last: TimedFix;
+}
+
+function inspectSkippedFixes(
+  source: readonly IgcFix[], earlier: FixTimeGroup, later: FixTimeGroup, seconds: number, isLastInterval: boolean,
+) {
+  const secondsPerDay = 86_400;
+  if (seconds >= secondsPerDay) return null;
+  let before = earlier.last;
+  let after = later.first;
+  let unavailableRecords: Gap["unavailableRecords"];
+  let onlyEndpointDuplicates = true;
+  for (let index = earlier.first.index + 1; index < later.last.index; index++) {
+    const fix = source[index]!;
+    if (isCoveredFixTime(fix, earlier.first, later.first)) continue;
+    const clock = recordedFixClockSeconds(fix);
+    // The two timed samples anchor the raw clock, including a short gap across midnight.
+    const offset = isTimedFix(fix) ? fix.time.elapsedSeconds - earlier.first.time.elapsedSeconds
+      : clock === null ? null : (clock - earlier.first.time.secondsOfDay + secondsPerDay) % secondsPerDay;
+    const insideGap = offset === null || (offset > 0 && offset < seconds);
+    const betweenGroups = index > earlier.last.index && index < later.first.index;
+    // A row between copies can belong to either adjacent interval. Without a clock, count it once on the outgoing side.
+    const unreadableBelongsToNextGap = offset === null && index > later.first.index && !isLastInterval;
+    if (!betweenGroups && (!insideGap || unreadableBelongsToNextGap)) continue;
+    onlyEndpointDuplicates = false;
+    if (seconds <= 1 || !insideGap) continue;
+    unavailableRecords ??= { count: 0, firstLineNumber: fix.lineNumber, lastLineNumber: fix.lineNumber };
+    unavailableRecords.count++;
+    unavailableRecords.lastLineNumber = fix.lineNumber;
+    if (index < earlier.last.index) before = earlier.first;
+    if (index > later.first.index) after = later.last;
+  }
+  return { before, after, unavailableRecords, onlyEndpointDuplicates };
+}
+
+/** When source is supplied, fixes contains all usable samples for the channel being assessed. */
+export function gapSummary(fixes: readonly TimedFix[], source?: readonly IgcFix[]) {
   const intervals: Record<number, number> = {};
-  for (let i = 1; i < fixes.length; i++) {
-    const seconds = fixes[i]!.time.elapsedSeconds - fixes[i - 1]!.time.elapsedSeconds;
+  const groups: FixTimeGroup[] = [];
+  for (const fix of fixes) {
+    const group = groups.at(-1);
+    if (group && fix.time.elapsedSeconds === group.first.time.elapsedSeconds) {
+      group.last = fix;
+      intervals[0] = (intervals[0] ?? 0) + 1;
+    } else {
+      groups.push({ first: fix, last: fix });
+    }
+  }
+  const cadenceIntervals: Record<number, number> = {};
+  const samples: { before: TimedFix; after: TimedFix; seconds: number; consecutive: boolean;
+    unavailableRecords: Gap["unavailableRecords"] }[] = [];
+  const runs: { start: number; end: number; shortest: number; longest: number }[] = [];
+  for (let i = 1; i < groups.length; i++) {
+    const earlier = groups[i - 1]!;
+    const later = groups[i]!;
+    const seconds = later.first.time.elapsedSeconds - earlier.first.time.elapsedSeconds;
     intervals[seconds] = (intervals[seconds] ?? 0) + 1;
+    if (seconds <= 0) continue;
+    const adjacent = later.first.index === earlier.last.index + 1;
+    const hasIntermediateRows = later.last.index > earlier.first.index + 1;
+    const skipped = source && hasIntermediateRows ? inspectSkippedFixes(source, earlier, later, seconds, i === groups.length - 1) : null;
+    const consecutive = skipped?.onlyEndpointDuplicates ?? adjacent;
+    const before = skipped?.before ?? earlier.last;
+    const after = skipped?.after ?? later.first;
+    samples.push({ before, after, seconds, consecutive, unavailableRecords: skipped?.unavailableRecords });
+    if (!consecutive || seconds > diamondProfile.gapReviewSeconds) continue;
+    cadenceIntervals[seconds] = (cadenceIntervals[seconds] ?? 0) + 1;
+    const run = runs.at(-1);
+    const shortest = Math.min(run?.shortest ?? seconds, seconds);
+    const longest = Math.max(run?.longest ?? seconds, seconds);
+    const end = samples.length;
+    if (run && run.end === end - 1 && (shortest === longest || (shortest >= 3 && longest - shortest <= 2))) {
+      run.end = end;
+      run.shortest = shortest;
+      run.longest = longest;
+    } else {
+      runs.push({ start: end - 1, end, shortest: seconds, longest: seconds });
+    }
   }
   // Estimate cadence from short, positive intervals, choosing the smaller interval on a tie.
-  const cadenceSeconds = Object.entries(intervals)
+  const cadenceSeconds = Object.entries(cadenceIntervals)
     .map(([seconds, count]) => ({ seconds: Number(seconds), count }))
-    .filter(({ seconds }) => seconds > 0 && seconds <= diamondProfile.gapReviewSeconds)
     .sort((a, b) => b.count - a.count || a.seconds - b.seconds)[0]?.seconds ?? null;
-  const longGaps = [];
-  const shortGaps = [];
-  for (let i = 1; i < fixes.length; i++) {
-    const before = fixes[i - 1]!;
-    const after = fixes[i]!;
-    const seconds = after.time.elapsedSeconds - before.time.elapsedSeconds;
+  // An isolated interval can also be a transition into or out of a steady cadence.
+  const localCadence = new Map<number, number>();
+  for (const { start, end, shortest } of runs) {
+    if (end - start < 4) continue;
+    for (let i = Math.max(0, start - 1); i <= Math.min(end, samples.length - 1); i++) {
+      if (samples[i]!.consecutive) localCadence.set(i, Math.max(localCadence.get(i) ?? 0, shortest));
+    }
+  }
+  const longGaps: Gap[] = [];
+  const shortGaps: Gap[] = [];
+  for (const [i, { before, after, seconds, unavailableRecords }] of samples.entries()) {
+    const expected = localCadence.get(i) ?? cadenceSeconds;
     if (seconds > diamondProfile.gapReviewSeconds) {
-      longGaps.push({ before: fixReference(before), after: fixReference(after), seconds });
-    } else if (cadenceSeconds !== null && seconds >= 2 * cadenceSeconds) {
-      shortGaps.push({ before: fixReference(before), after: fixReference(after), seconds });
+      longGaps.push({ before: fixReference(before), after: fixReference(after), seconds, ...(unavailableRecords ? { unavailableRecords } : {}) });
+    } else if (unavailableRecords || (expected !== null && seconds >= 2 * expected)) {
+      shortGaps.push({ before: fixReference(before), after: fixReference(after), seconds, ...(unavailableRecords ? { unavailableRecords } : {}) });
     }
   }
   return { sampleCount: fixes.length, intervals, cadenceSeconds, longGaps, shortGaps, repeatedShortGaps: shortGaps.length >= 3 };
 }
 
+export interface PositionGapTimes {
+  repeated: ReadonlySet<number>;
+  unavailable: ReadonlySet<number>;
+}
+
+export function positionGapTimes({ shortGaps, repeatedShortGaps }: ReturnType<typeof gapSummary>): PositionGapTimes {
+  return {
+    repeated: new Set(repeatedShortGaps ? shortGaps.map(({ after }) => after.elapsedSeconds) : []),
+    unavailable: new Set(shortGaps.filter(({ unavailableRecords }) => unavailableRecords).map(({ after }) => after.elapsedSeconds)),
+  };
+}
+
 export function flightStatistics(
-  flight: ImportedIgc, heights: Heights, release: PositionFix | null, end: PositionFix | null,
+  flight: ImportedIgc, heights: Heights, release: PositionFix | null, end: TimedFix | null,
   origin: DistanceOrigin | null,
 ) {
   const timed = flight.fixes.filter(isTimedFix);
@@ -218,10 +323,10 @@ export function flightStatistics(
       candidates: farthest.map((fix) => recordedEvidence(fix, heights)),
     } : null,
     continuity: {
-      position: { ...gapSummary(positioned),
+      position: { ...gapSummary(positioned, flight.fixes),
         conflictingFixes: positioned.filter(({ time }) => conflicts.has(time.elapsedSeconds)).map(fixReference) },
-      pressure: gapSummary(inScope.filter(({ pressureM }) => pressureM !== null)),
-      gnssHeight: gapSummary(positioned.filter(({ gnssM }) => gnssM !== null)),
+      pressure: gapSummary(inScope.filter(({ pressureM }) => pressureM !== null), flight.fixes),
+      gnssHeight: gapSummary(positioned.filter(({ gnssM }) => gnssM !== null), flight.fixes),
     },
   };
 }

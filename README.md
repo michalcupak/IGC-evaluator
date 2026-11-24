@@ -80,6 +80,19 @@ Po vyhodnocení letu zvolte **Export do Excelu**. Z barogramu nebo podle indexu 
 
 Mapování, podmínky přenosu a postup kontroly po úplném přepočtu v Microsoft Excelu jsou v `docs/M5.md`.
 
+## Přehled výkonů v M6
+
+V části **Vypnutí a úsek** potvrďte vypnutí nebo je označte na barogramu. Vyberte také přistání nebo konec bezmotorového úseku. Konec úseku lze zvolit i v časovaném tlakovém fixu bez platné polohy. Pokud zadáte oba body, přehled skončí u dřívějšího z nich. Pro stříbrnou vzdálenost označte fix na začátku rozjezdu tlačítkem v části **Přehled výkonů**.
+
+Rozbalením nároku zobrazíte jeho varianty, výpočet a stav dokladů. Kliknutí na bod přiblíží mapu a barogram k příslušnému fixu nebo interpolovanému průletu. Rozsah hledání uvádí, které varianty byly zkoumány. Excel dál používá variantu se dvěma OB a dvěma páskami z panelu **Hodnocená trať**.
+
+```sh
+npm run evaluate -- --igc LET.igc --release-fix 230 --end-fix 15600 \
+  --roll-fix 58 --landing-fix 15650 --performance-finish diamond_distance:15100 --write output/m6.json
+```
+
+Indexy ve vzoru nahraďte skutečnými indexy z daného IGC. Výsledky a volby jsou v JSON. Starší revizi lze zobrazit s jejím původním obsahem a přehled získat přepočtem nové revize.
+
 ## Obsah zadání
 
 | Soubor | Účel |

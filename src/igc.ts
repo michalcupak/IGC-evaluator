@@ -114,6 +114,10 @@ function clockSeconds(field: string): number | null {
   return hours < 24 && minutes < 60 && seconds < 60 ? hours * 3600 + minutes * 60 + seconds : null;
 }
 
+export function recordedFixClockSeconds(fix: IgcRecord): number | null {
+  return fix.raw[0] === "B" && fix.raw.length >= B_RECORD_BASE_LENGTH ? clockSeconds(fix.raw.slice(1, 7)) : null;
+}
+
 function coordinate(field: string, longitude: boolean): number | null {
   const match = longitude ? /^(\d{3})(\d{5})([EW])$/.exec(field) : /^(\d{2})(\d{5})([NS])$/.exec(field);
   if (!match) return null;

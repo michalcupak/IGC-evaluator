@@ -84,7 +84,7 @@ worker.onmessage = async ({ data: request }) => {
       calibration: calibrationFromRecord(calibration),
     } : undefined;
     worker.postMessage({ id: request.id, data: evaluateDiamondFlight(flight, { ...input, heightSelection,
-      coreVersion: "m3-1" }) });
+      coreVersion: "m6-10" }) });
   } catch (error) {
     worker.postMessage({ id: request.id, error: error instanceof Error ? error.message : String(error) });
   }

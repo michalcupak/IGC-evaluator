@@ -1,5 +1,6 @@
 import type { EvaluationSnapshot } from "./evaluation.js";
 import type { ManualRulesCheck } from "./m3-rules.js";
+import { performanceCalibrationStatuses, performanceCatalog } from "./performances.js";
 
 function object(value: unknown): Record<string, unknown> {
   if (value === null || typeof value !== "object" || Array.isArray(value)) {
@@ -50,6 +51,23 @@ export function readEvaluationArchive(text: string, igcSha256: string): Evaluati
       throw new Error("Neplatný uložený počátek měření vzdálenosti.");
     }
   }
+  if (selections.performances !== undefined) {
+    const choices = object(selections.performances);
+    if ((choices.rollStartFixIndex !== null && !validIndex(choices.rollStartFixIndex)) ||
+        (choices.landingFixIndex != null && !validIndex(choices.landingFixIndex)) ||
+        typeof choices.gnssPositionRecorder !== "boolean") throw new Error("Neplatné volby výkonů.");
+    if (choices.finishFixIndices !== undefined && Object.entries(object(choices.finishFixIndices)).some(([key, value]) =>
+      !["gold_distance", "diamond_distance", "diploma"].includes(key) || !validIndex(value))) {
+      throw new Error("Neplatný cílový fix nároku.");
+    }
+  }
+  const landingFixIndex = selections.performances === undefined ? null : object(selections.performances).landingFixIndex ?? null;
+  if (data.performances !== undefined) {
+    if (data.end === null ? selections.endFixIndex !== null : !matchesEnd(data.end, selections.endFixIndex)) {
+      throw new Error("Neplatný uložený konec úseku.");
+    }
+    validatePerformances(data.performances, landingFixIndex);
+  }
   if (data.heightCorrectionMode === "pressure_calibrated") {
     const calibration = object(data.appliedCalibrationRef);
     if (typeof calibration.id !== "string" || !validIndex(calibration.revision) || calibration.revision === 0 ||
@@ -66,6 +84,131 @@ export function readEvaluationArchive(text: string, igcSha256: string): Evaluati
     validateRulesCheck({ checkedAt: rules.rulesCheckedAt, source: rules.source, documents: rules.checkedDocuments });
   }
   return data as unknown as EvaluationSnapshot;
+}
+
+const finite = (value: unknown) => typeof value === "number" && Number.isFinite(value);
+const optionalNumber = (value: unknown) => value === null || finite(value);
+const stringArray = (value: unknown) => Array.isArray(value) && value.every((part) => typeof part === "string");
+const distanceTypes = ["straight", "goal", "three_turnpoint", "out_and_return", "triangle"];
+const optionalText = (value: unknown) => value === null || typeof value === "string";
+const optionalFinishClaim = (value: unknown) => value === null ||
+  value === "gold_distance" || value === "diamond_distance" || value === "diploma";
+const heightSource = (value: unknown) => value === "pressure_raw" || value === "pressure_calibrated" || value === "gnss_pr";
+
+function coordinates(value: unknown) {
+  const { lat, lon } = object(value);
+  return typeof lat === "number" && Math.abs(lat) <= 90 && typeof lon === "number" && Math.abs(lon) <= 180;
+}
+
+function fixLink(value: unknown) {
+  const fix = object(value);
+  return validIndex(fix.fixIndex) && validIndex(fix.lineNumber) && fix.lineNumber > 0 &&
+    typeof fix.raw === "string" && finite(fix.elapsedSeconds);
+}
+
+function gapLink(value: unknown) {
+  const gap = object(value);
+  const before = object(gap.before);
+  const after = object(gap.after);
+  if (!fixLink(before) || !fixLink(after)) return false;
+  if (gap.unavailableRecords === undefined) return true;
+  const { count, firstLineNumber, lastLineNumber } = object(gap.unavailableRecords);
+  return validIndex(count) && count > 0 && validIndex(firstLineNumber) && validIndex(lastLineNumber) &&
+    validIndex(before.lineNumber) && validIndex(after.lineNumber) &&
+    before.lineNumber < firstLineNumber && firstLineNumber <= lastLineNumber && lastLineNumber < after.lineNumber &&
+    count <= lastLineNumber - firstLineNumber + 1;
+}
+
+function pointEvidence(value: unknown) {
+  const point = object(value);
+  return finite(point.elapsedSeconds) && (point.timestampUtc === null || utcIso(point.timestampUtc)) &&
+    (point.coordinates === null || coordinates(point.coordinates)) &&
+    [point.pressureRawM, point.pressureCalibratedM, point.gnssM].every(optionalNumber) &&
+    (point.kind === "recorded" ? fixLink(point) && typeof point.clockUtc === "string"
+      : point.kind === "interpolated" && typeof point.fraction === "number" && point.fraction >= 0 && point.fraction <= 1 &&
+        fixLink(point.before) && fixLink(point.after) && fixLink(point.representativeFix));
+}
+
+function matchesEnd(value: unknown, fixIndex: unknown) {
+  const evidence = object(object(value).evidence);
+  return evidence.kind === "recorded" && evidence.fixIndex === fixIndex && pointEvidence(evidence);
+}
+
+function performancePoints(value: unknown) {
+  return Array.isArray(value) && value.every((entry) => {
+    const { evidence, name, directionAfter } = object(entry);
+    return typeof name === "string" && (directionAfter == null || fixLink(directionAfter)) && pointEvidence(evidence);
+  });
+}
+
+function variantShape(value: unknown) {
+  const variant = object(value);
+  return typeof variant.type === "string" && distanceTypes.includes(variant.type) &&
+    (variant.startKind === "release" || variant.startKind === "line") &&
+    (variant.finishKind === "fix" || variant.finishKind === "line") &&
+    optionalText(variant.issue) && optionalFinishClaim(variant.requestedFor) && heightSource(variant.heightSource) &&
+    Array.isArray(variant.turnpointOrder) && variant.turnpointOrder.every(validIndex);
+}
+
+function distanceVariant(value: unknown) {
+  const variant = object(value);
+  if (!variantShape(variant) || typeof variant.id !== "string" || !finite(variant.courseM) ||
+      !optionalNumber(variant.distanceFromRollM) || !performancePoints(variant.points) ||
+      !Array.isArray(variant.waypoints) || !variant.waypoints.every(coordinates)) return false;
+  if (variant.score === null) return true;
+  const score = object(variant.score);
+  return optionalNumber(score.officialM) && [score.lossM, score.limitM, score.zoneDeductionM, score.heightDeductionM].every(finite);
+}
+
+function validatePerformances(value: unknown, landingFixIndex: unknown) {
+  const data = object(value);
+  const fail = () => { throw new Error("Neplatný uložený přehled výkonů."); };
+  const landing = data.landing === null ? null : object(data.landing);
+  if (!Array.isArray(data.claims) || data.claims.length !== performanceCatalog.length ||
+      (landing === null ? landingFixIndex !== null
+        : landing.kind !== "recorded" || landing.fixIndex !== landingFixIndex || landing.coordinates === null ||
+          !pointEvidence(landing))) return fail();
+  for (const [index, item] of data.claims.entries()) {
+    const claim = object(item);
+    const expected = performanceCatalog[index]!;
+    const coverage = object(claim.searchCoverage);
+    const evidence = object(claim.evidence);
+    const calibration = object(evidence.calibration);
+    const period = object(calibration.period);
+    const gap = evidence.continuityGap === null ? null : object(evidence.continuityGap);
+    const omitted = evidence.gainHeightData === null ? null : object(evidence.gainHeightData);
+    if (claim.id !== expected.id || typeof claim.name !== "string" || claim.unit !== expected.unit ||
+        typeof claim.article !== "string" || !validIndex(claim.page) ||
+        (claim.unit === "duration" ? claim.heightSource !== null : !heightSource(claim.heightSource)) ||
+        !finite(claim.threshold) || !optionalNumber(claim.actual) || !optionalNumber(claim.difference) ||
+        !optionalNumber(claim.diplomaLevelM) || typeof claim.satisfaction !== "string" ||
+        !["satisfied", "not_satisfied", "undetermined", "unsupported"].includes(claim.satisfaction) ||
+        !stringArray(claim.reasons) || !performancePoints(claim.points) ||
+        !Array.isArray(claim.measurementAlternatives) || !claim.measurementAlternatives.every((entry) => {
+          const alternative = object(entry);
+          return finite(alternative.value) && optionalText(alternative.issue) && performancePoints(alternative.points);
+        }) ||
+        (claim.nominatedFinishFixIndex !== null && !validIndex(claim.nominatedFinishFixIndex)) ||
+        (claim.numericalConditionMet !== null && typeof claim.numericalConditionMet !== "boolean") ||
+        !Array.isArray(claim.citations) || !claim.citations.every((entry) => {
+          const { document, article, pdfPage } = object(entry);
+          return typeof document === "string" && typeof article === "string" && validIndex(pdfPage);
+        }) ||
+        typeof coverage.complete !== "boolean" || !stringArray(coverage.notes) ||
+        !Array.isArray(coverage.attempts) || !coverage.attempts.every(variantShape) ||
+        typeof object(evidence.declaration).status !== "string" || typeof object(evidence.recorderApproval).requirement !== "string" ||
+        !Array.isArray(evidence.secondCrewLines) || !evidence.secondCrewLines.every(validIndex) ||
+        !performanceCalibrationStatuses.some((status) => status === calibration.status) ||
+        ![period.date, period.from, period.to].every(optionalText) ||
+        (gap !== null && (!gapLink(gap) || typeof gap.affectsProof !== "boolean" ||
+          !Array.isArray(gap.conflictingFixes) || !gap.conflictingFixes.every(fixLink) ||
+          !Array.isArray(gap.earlier) || !gap.earlier.every(gapLink))) ||
+        (omitted !== null && (!validIndex(omitted.count) || !fixLink(omitted.first) || !optionalText(omitted.reason))) ||
+        !Array.isArray(claim.variants) || !claim.variants.every(distanceVariant) ||
+        (claim.selectedVariantId !== null && !claim.variants.some((variant) => object(variant).id === claim.selectedVariantId))) {
+      return fail();
+    }
+  }
 }
 
 export function validateRulesCheck(value: unknown): ManualRulesCheck {

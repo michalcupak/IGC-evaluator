@@ -10,7 +10,8 @@ export function ExcelPanel({ flight, inputs, changed, busy, error, notice, expor
       <h2 id="excel-title">Export do Excelu</h2><small>Šablona v4-3</small>
     </header>
     <div className="panel-body">
-      <p>Vyberte skutečné fixy vzletu a přistání na barogramu nebo zadejte jejich indexy.</p>
+      <p>Šablona používá variantu Diamantu na vzdálenost se dvěma OB z panelu Hodnocená trať.
+        Vyberte skutečné fixy vzletu a přistání na barogramu nebo zadejte jejich indexy. Přistání také omezí prohledaný úsek v přehledu výkonů.</p>
       <fieldset className="form-grid export-fixes" disabled={busy}>
         {groundEvents.map(([kind, label]) => {
           const index = inputs[kind];

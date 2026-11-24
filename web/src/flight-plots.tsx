@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState, type MouseEvent } from "react";
-import { courseFrames } from "../../src/course-zones.js";
+import { courseFrames, distanceCourseFrames } from "../../src/course-zones.js";
 import { isPositionFix } from "../../src/flight-evidence.js";
 import { destinationWgs84, type Coordinates } from "../../src/geodesy.js";
 import type { IgcFix } from "../../src/igc.js";
 import { diamondProfile } from "../../src/m3-rules.js";
 import type { EvaluationSnapshot } from "../../src/evaluation.js";
 import type { ConfirmedCalibration } from "../../src/calibration.js";
+import type { DistanceVariant } from "../../src/performance-distance.js";
 import type { FlightData } from "./flight-worker.js";
 
 export interface Focus {
@@ -119,10 +120,16 @@ function projectMap(flight: FlightData, route: readonly Coordinates[], range: Wi
   return { at, scale, inView };
 }
 
-export function FlightMap({ flight, result, range, focus, onFix }:
-  { flight: FlightData; result: EvaluationSnapshot; range: WindowRange | null; focus: Focus | null; onFix: (fix: IgcFix) => void }) {
+export function FlightMap({ flight, result, range, focus, variant, onFix }:
+  { flight: FlightData; result: EvaluationSnapshot; range: WindowRange | null; focus: Focus | null;
+    variant?: DistanceVariant | null; onFix: (fix: IgcFix) => void }) {
   const claim = result.claims[0];
-  const route = claim && "route" in claim.course ? claim.course.route ?? [] : flight.originalDeclaration?.route ?? [];
+  const priorRoute = claim && "route" in claim.course ? claim.course.route ?? [] : flight.originalDeclaration?.route ?? [];
+  const route = variant === undefined ? priorRoute : variant?.waypoints.map((coordinates, index, waypoints) => ({
+    coordinates, name: index === 0 ? variant.startKind === "release" ? "Vypnutí" : "Startovní páska"
+      : index === waypoints.length - 1 ? variant.finishKind === "fix" ? "Cílový fix" : "Cílová páska"
+        : "Deklarovaný OB " + variant.turnpointOrder[index - 1],
+  })) ?? [];
   const coords = route.map(({ coordinates }) => coordinates);
   const ref = useCanvas((ctx, w, h) => {
     const { at, scale, inView } = projectMap(flight, coords, range, w, h);
@@ -140,9 +147,12 @@ export function FlightMap({ flight, result, range, focus, onFix }:
     ctx.setLineDash([5, 7]);
     for (let i = 1; i < coords.length; i++) segment(ctx, at(coords[i - 1]!), at(coords[i]!), "#bfaa7a", 1.25);
     ctx.setLineDash([]);
-    const frames = coords.length === 4 ? courseFrames([coords[0]!, coords[1]!, coords[2]!, coords[3]!]) : null;
+    const frames = variant ? distanceCourseFrames(coords)
+      : coords.length === 4 ? courseFrames([coords[0]!, coords[1]!, coords[2]!, coords[3]!]) : null;
     if (frames) {
-      for (const tape of [frames.start, frames.finish]) {
+      const tapes = [variant?.startKind === "release" ? null : frames.start, variant?.finishKind === "fix" ? null : frames.finish];
+      for (const tape of tapes) {
+        if (!tape) continue;
         segment(ctx, at(destinationWgs84(tape.center, tape.forwardAzimuthDeg - 90, diamondProfile.lineLengthM / 2)),
           at(destinationWgs84(tape.center, tape.forwardAzimuthDeg + 90, diamondProfile.lineLengthM / 2)), mapColors.route, 2);
       }
@@ -155,6 +165,7 @@ export function FlightMap({ flight, result, range, focus, onFix }:
         ctx.beginPath();
         ctx.arc(x, y, radius, 0, Math.PI * 2);
         ctx.stroke();
+        if (!turn.sectorAvailable) continue;
         ctx.setLineDash([3, 5]);
         for (const edge of [axis - Math.PI / 4, axis + Math.PI / 4]) {
           const len = range ? Math.max(w, h) * 2 : 20;

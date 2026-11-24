@@ -1,9 +1,10 @@
 import { searchDiamondCourse, type CourseSelection } from "./diamond-course.js";
-import { flightStatistics, releaseProposals, requirePosition, type DistanceOrigin } from "./flight-analysis.js";
+import { flightStatistics, positionGapTimes, releaseProposals, requirePosition, requireTimedFix, type DistanceOrigin } from "./flight-analysis.js";
 import { fixReference, isPositionFix, isTimedFix, recordedEvidence, type interpolatedEvidence } from "./flight-evidence.js";
 import type { ImportedIgc } from "./igc.js";
 import { diamondDistance, diamondProfile, rulesAtEvaluation, type LocalRuleFiles, type ManualRulesCheck } from "./m3-rules.js";
 import { pressureHeights, type HeightSelection, type HeightSettings } from "./pressure.js";
+import { evaluatePerformances, type PerformanceSelections } from "./performances.js";
 
 export interface ReleaseSelection {
   readonly fixIndex: number;
@@ -17,6 +18,7 @@ export interface EvaluationSelections {
   readonly endFixIndex: number | null;
   readonly distanceOrigin: DistanceOrigin | null;
   readonly course: CourseSelection;
+  readonly performances?: PerformanceSelections;
 }
 
 interface HistoryEntry {
@@ -38,7 +40,9 @@ export interface PreviousEvaluation {
   readonly history: readonly HistoryEntry[];
 }
 
-export type EvaluationSnapshot = ReturnType<typeof evaluateDiamondFlight>;
+export type EvaluationSnapshot = Omit<ReturnType<typeof evaluateDiamondFlight>, "performances"> & {
+  readonly performances?: ReturnType<typeof evaluatePerformances>;
+};
 
 interface EvaluationInput {
   readonly id: string;
@@ -63,7 +67,7 @@ export function evaluateDiamondFlight(flight: ImportedIgc, input: EvaluationInpu
   const heights = pressureHeights(flight.recorder, input.heightSelection);
   const positions = flight.fixes.filter(isPositionFix);
   const release = selections.release ? requirePosition(flight, selections.release.fixIndex, "Vypnutí") : null;
-  const end = selections.endFixIndex === null ? null : requirePosition(flight, selections.endFixIndex, "Konec úseku");
+  const end = selections.endFixIndex === null ? null : requireTimedFix(flight, selections.endFixIndex, "Konec úseku");
   if (release && end && end.time.elapsedSeconds <= release.time.elapsedSeconds) {
     throw new Error("Konec úseku musí následovat po vypnutí.");
   }
@@ -75,9 +79,7 @@ export function evaluateDiamondFlight(flight: ImportedIgc, input: EvaluationInpu
   }
   const statistics = flightStatistics(flight, heights, release, end, selections.distanceOrigin);
   const { continuity } = statistics;
-  const shortGapEnds = new Set(continuity.position.repeatedShortGaps
-    ? continuity.position.shortGaps.map(({ after }) => after.fixIndex) : []);
-  const course = searchDiamondCourse(flight, positions, heights, selections.course, release, end, shortGapEnds);
+  const course = searchDiamondCourse(flight, positions, heights, selections.course, release, end, positionGapTimes(continuity.position));
   const selected = course.selected;
   const check = applicableRulesCheck(input);
   const rules = rulesAtEvaluation(evaluationAsOf, input.localRuleFiles, check,
@@ -132,6 +134,9 @@ export function evaluateDiamondFlight(flight: ImportedIgc, input: EvaluationInpu
     },
     end: end ? { status: "manual_override", evidence: recordedEvidence(end, heights) } : null,
     statistics,
+    performances: evaluatePerformances(flight, positions, release, end, heights, selections.performances,
+      input.heightSelection?.heightCorrectionMode === "pressure_calibrated" ? input.heightSelection.calibration : null,
+      rules, evaluationAsOf),
     claims: [{
       claimType: "diamond_distance",
       profileId: diamondProfile.id,
@@ -211,7 +216,7 @@ function selectionHistory(input: EvaluationInput, height: HeightSettings, revisi
   const after = { ...input.selections, ...height };
   const changes = (Object.keys(after) as (keyof typeof after)[]).flatMap((field) =>
     JSON.stringify(before[field]) === JSON.stringify(after[field])
-      ? [] : [{ field, before: before[field], after: after[field] }]);
+      ? [] : [{ field, before: before[field] ?? null, after: after[field] ?? null }]);
   return changes.length === 0 ? previous.history
     : [...previous.history, { revision, evaluatedAt: input.evaluationAsOf, changes }];
 }

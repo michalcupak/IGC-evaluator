@@ -10,6 +10,8 @@ Uživatel stanovil politiku **`latest_at_evaluation`**: každé nové hodnocení
 
 Nezaměňovat datum přidání PDF na web, rok vydání a skutečnou účinnost. Předem vydaná budoucí revize se za aktuální účinné znění nepovažuje. Každý dokument se ověřuje samostatně; není nutné, aby Sekce 3 a všechny annexy měly stejný rok vydání.
 
+Dne 23. listopadu 2026 uživatel potvrdil aktuálnost místní sady SC3-2025, SC3B-AL15 a SC3C-2024a. Otisky všech tří místních PDF souhlasí s registrem. Soubor `docs/rules-check-2026-11-23.json` zapisuje toto uživatelské potvrzení s časem zaznamenání v UTC a s oficiálním rozcestníkem FAI. Lze jej přiložit v prohlížeči nebo předat CLI volbou `--rules-check`. Aktuálnost dokládá pro den potvrzení podle stávající kontroly data a shody PDF. [Oficiální rozcestník FAI](https://www.fai.org/page/documents-0)
+
 ## Aktualizace a reprodukovatelnost
 
 1. Před novým hodnocením zjistit nejnovější účinná vydání z oficiálního zdroje. První implementace může používat doloženou ruční kontrolu; automatizované zjišťování změn lze doplnit později.

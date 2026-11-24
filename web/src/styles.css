@@ -182,3 +182,11 @@ details[open] > summary { margin-bottom: 8px; }
   .mode-bar .actions select { font-size: .74rem; }
   .checks { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+.performance-panel .compact-table td { vertical-align: top; }
+.performance-panel tbody th { width: 40%; vertical-align: top; }
+.performance-details { padding: 8px 0; font-weight: normal; max-width: 40rem; }
+.performance-details p { margin: 6px 0; }
+.performance-details .evidence-link { display: block; text-wrap: wrap; margin-block: 6px; }
+.performance-details details { margin-top: 10px; }
+.performance-panel input[type="checkbox"] { width: auto; margin-right: 8px; }

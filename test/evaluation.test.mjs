@@ -8,7 +8,8 @@ import { ConfirmedCalibration } from "../dist/calibration.js";
 import { lineCrossings, observeTurnpoint, describeTurnpoint, turnProof } from "../dist/course-zones.js";
 import { evaluateDiamondFlight } from "../dist/evaluation.js";
 import { runEvaluationCommand } from "../dist/evaluate-cli.js";
-import { interpolatedEvidence, isPositionFix } from "../dist/flight-evidence.js";
+import { gapSummary, positionGapTimes } from "../dist/flight-analysis.js";
+import { coveredDuplicatePositionEnds, interpolatedEvidence, isPositionFix } from "../dist/flight-evidence.js";
 import { importIgc } from "../dist/igc.js";
 import { diamondDistance, ruleDocuments, rulesAtEvaluation } from "../dist/m3-rules.js";
 import { pressureHeights } from "../dist/pressure.js";
@@ -175,6 +176,46 @@ test("válec lze protnout mezi vnějšími fixy, spojnice přes mezeru zůstane 
     assert.equal(result.firstCylinderFix, null);
     assert.equal(result.selected?.kind === "interpolated", expectProof);
     assert.equal(result.uncertainSegments.some(({ zone }) => zone === "cylinder"), !expectProof);
+  }
+});
+
+test("průnik válcem překročí časovou duplicitu, skutečný výpadek zůstane nejistý", async () => {
+  for (const [duplicate, proven] of [
+    [igcFix("080000", 0, 0, null, "V"), true],
+    [igcFix("080002", 0, 0, 500, "V"), true],
+    [igcFix("080001", 0, 0, null, "V"), false],
+    ["B080002", false],
+  ]) {
+    const flight = await synthetic([igcFix("080000", 0, -0.007), duplicate, igcFix("080002", 0, 0.007)]);
+    const positions = flight.fixes.filter(isPositionFix);
+    const heights = pressureHeights(flight.recorder);
+    const observation = observeTurnpoint(positions, { center: { lat: 0, lon: 0 }, forwardAzimuthDeg: 0 }, undefined,
+      undefined, coveredDuplicatePositionEnds(positions, flight.fixes));
+    const proof = turnProof(observation, -1, 3, "cylinder");
+    assert.equal(proof !== null, proven);
+    if (!proof) assert.ok(observation.uncertain.some(({ reasons }) => reasons.includes("gap_or_missing_fix")));
+    else assert.equal(describeTurnpoint(observation, -1, 3, proof, heights).selected.after.fixIndex, 2);
+  }
+});
+
+test("kopie krajního fixu nemění neověřený průlet přes skutečný výpadek polohy", async () => {
+  const before = igcFix("080000", 0, -0.007);
+  const after = igcFix("080020", 0, 0.007);
+  const missing = igcFix("080008", 0, 0, null, "V");
+  for (const rows of [[before, missing, after], [before, missing, before, after], [before, after, missing, after]]) {
+    const flight = await synthetic(rows);
+    const positions = flight.fixes.filter(isPositionFix);
+    const gaps = gapSummary(positions, flight.fixes);
+    assert.equal(gaps.repeatedShortGaps, false);
+    assert.equal(gaps.shortGaps.length, 1);
+    const times = positionGapTimes(gaps);
+    const covered = coveredDuplicatePositionEnds(positions, flight.fixes);
+    const frame = { center: { lat: 0, lon: 0 }, forwardAzimuthDeg: 90 };
+    const [crossing] = lineCrossings(positions, frame, "start", pressureHeights(flight.recorder), times, undefined, covered);
+    assert.deepEqual(crossing.reviewReasons, ["gap_or_missing_fix"]);
+    const turn = observeTurnpoint(positions, frame, times, undefined, covered);
+    assert.equal(turnProof(turn, -1, 21, "cylinder"), null);
+    assert.ok(turn.uncertain.some(({ reasons }) => reasons.includes("gap_or_missing_fix")));
   }
 });
 
