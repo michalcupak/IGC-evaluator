@@ -1,4 +1,5 @@
-import { expect, test, type Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { blockMapServices, expect, test } from "./fixtures.js";
 import { readFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { newDraft, emptyCell, sealCalibrationRecord } from "../../dist/calibration-record.js";
@@ -70,6 +71,10 @@ test("FAP se čte lokálně a potvrzený přepis lze obnovit a použít", async 
   await page.getByRole("button", { name: "Kalibrace", exact: true }).click();
   await upload(page, "Načíst PDF nebo obrázek", scan);
   await expect(page.getByLabel("Náhled kalibračního dokladu")).toBeVisible();
+  const originalPanel = page.locator(".calibration-original");
+  await originalPanel.getByRole("button", { name: "Celá obrazovka", exact: true }).click();
+  await expect(originalPanel.getByRole("button", { name: "Ukončit celou obrazovku" })).toBeVisible();
+  await originalPanel.getByRole("button", { name: "Ukončit celou obrazovku" }).click();
   await page.getByRole("button", { name: "Otočit o 90°", exact: true }).click();
   await page.getByRole("button", { name: "Přečíst tabulku", exact: true }).click();
   await expect(page.getByText(/Návrh obsahuje/)).toBeVisible({ timeout: 30_000 });
@@ -98,6 +103,11 @@ test("FAP se čte lokálně a potvrzený přepis lze obnovit a použít", async 
   await page.getByRole("button", { name: "Potvrdit a uložit" }).click();
   await expect(page.getByText("Přepis byl potvrzen a uložen do knihovny.")).toBeVisible();
   await expect(page.getByText(/12 řádků.*originál přiložen/)).toBeVisible();
+  const curve = page.getByRole("region", { name: "Kalibrační křivka" });
+  await expect(curve.getByRole("img")).toBeVisible();
+  await curve.getByRole("button", { name: "Celá obrazovka", exact: true }).click();
+  await expect(curve.getByRole("button", { name: "Ukončit celou obrazovku" })).toBeVisible();
+  await curve.getByRole("button", { name: "Ukončit celou obrazovku" }).click();
   const backup = await save(page, "Záloha JSON");
   const original = await save(page, "Originál");
   expect(original.bytes).toEqual(await readFile(scan));
@@ -110,6 +120,7 @@ test("FAP se čte lokálně a potvrzený přepis lze obnovit a použít", async 
   }
 
   const restored = await browser.newPage({ baseURL: new URL(page.url()).origin });
+  await blockMapServices(restored.context());
   try {
     await restored.goto("/");
     await restored.getByRole("button", { name: "Kalibrace", exact: true }).click();
@@ -208,6 +219,7 @@ test("archivy se stejným číslem revize zachovají vlastní kalibraci a důkaz
     metres,
   });
   const other = await browser.newPage({ baseURL });
+  await blockMapServices(other.context());
   try {
     for (const [workspace, difference] of [[page, 100], [other, 500]] as const) {
       await workspace.goto("/");

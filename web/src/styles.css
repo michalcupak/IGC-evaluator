@@ -75,7 +75,7 @@ input[type="checkbox"], input[type="range"] { accent-color: var(--accent); }
 .metric-strip strong { font-size: clamp(1.28rem, 2.5vw, 1.9rem); line-height: 1.05; font-variant-numeric: tabular-nums; letter-spacing: -.06em; }
 .metric-strip strong.text-metric { font-size: clamp(.96rem, 1.6vw, 1.21rem); letter-spacing: -.035em; }
 .flight-grid, .inspection-grid, .calibration-grid { display: grid; gap: 16px; align-items: start; }
-.flight-grid { grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr); margin-bottom: 16px; }
+.flight-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-bottom: 16px; }
 .inspection-grid, .calibration-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-bottom: 16px; }
 .calibration-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1.18fr); }
 .panel { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); min-width: 0; overflow: hidden; }
@@ -84,16 +84,52 @@ input[type="checkbox"], input[type="range"] { accent-color: var(--accent); }
 .panel-body { padding: 13px 15px; font-size: .87rem; }
 .panel-body p + * { margin-top: 8px; }
 .panel-tools { margin: 12px 15px; font-size: .82rem; }
-.track-map, .height-plot { display: block; width: 100%; height: 320px; cursor: crosshair; }
-.height-plot { height: 210px; }
+.map-panel, .calibration-curve { margin-bottom: 16px; }
+.map-heading { flex-wrap: wrap; }
+.map-heading label { display: inline-flex; align-items: center; gap: 4px; font-size: .78rem; white-space: nowrap; }
+.map-stage { position: relative; height: clamp(300px, 45vh, 470px); overflow: hidden;
+  background: repeating-linear-gradient(0deg, transparent 0 41px, #d4ded7 41px 42px),
+    repeating-linear-gradient(90deg, #ecf1eb 0 41px, #d4ded7 41px 42px); }
+.map-tiles, .track-map { position: absolute; inset: 0; width: 100%; height: 100%; }
+.map-tiles, .map-empty { pointer-events: none; }
+.map-tiles img { position: absolute; max-width: none; }
+.track-map { display: block; cursor: grab; touch-action: none; }
+.track-map.dragging { cursor: grabbing; }
+.track-map:focus-visible { outline-offset: -3px; }
+.map-controls { position: absolute; top: 12px; right: 12px; display: grid; gap: 4px; }
+.map-controls .button { min-width: 36px; min-height: 36px; padding: 0; font-size: 1.2rem; }
+.map-attribution { position: absolute; right: 0; bottom: 0; background: #fffffff0; color: #274238;
+  font-size: .68rem; padding: 3px 6px; }
+.map-empty { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); background: #fff; padding: 5px 8px; }
+.profile-panel { border-top: 1px solid var(--border); }
+.height-plot, .curve-plot { display: block; width: 100%; height: 235px; }
+.height-plot { cursor: crosshair; }
+.curve-plot { height: 275px; }
 .plot-key { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 9px 14px; font-size: .74rem; color: var(--muted); }
-.plot-key span:not(.plot-unit)::before { content: ""; display: inline-block; border-radius: 2px; width: 13px; height: 3px; background: #08735f; vertical-align: middle; margin-right: 5px; }
-.plot-key span.gnss::before { background: #357080; }
-.plot-key span.adjusted::before { background: #bf5633; }
+.plot-key span:not(.plot-unit, .terrain-status)::before { content: ""; display: inline-block; width: 15px; height: 3px;
+  background: #056853; vertical-align: middle; margin-right: 5px; }
+.plot-key span.pressure::before { background: #b33218; }
+.plot-key span.gnss::before { background: repeating-linear-gradient(90deg, #174da5 0 5px, transparent 5px 8px); }
+.plot-key span.adjusted::before { background: repeating-linear-gradient(90deg, #783599 0 2px, transparent 2px 5px); }
 .plot-key span.signal::before { background: #a67932; }
 .plot-key span.signal + span.signal::before { background: #744e9c; }
-.plot-key span.route::before { background: #a27b39; }
+.plot-key span.terrain::before { background: #517126; }
+.plot-key span.terrain-status { font-weight: 650; }
+.plot-key span.start::before { background: #1c59a2; }
+.plot-key span.finish::before { background: #a6282e; }
+.plot-key span.cylinder::before { width: 10px; height: 10px; border: 1px solid #7c3d86; border-radius: 50%; background: #8754a620; }
+.plot-key span.sector::before { background: repeating-linear-gradient(90deg, #7c3d86 0 4px, transparent 4px 8px); }
 .plot-unit { margin-left: auto; }
+.fullscreen-panel.is-expanded { position: fixed; inset: 0; z-index: 100; }
+.fullscreen-panel:is(:fullscreen, .is-expanded) { width: 100%; height: 100%; margin: 0; border: 0; border-radius: 0;
+  background: var(--surface); display: flex; flex-direction: column; overflow: auto; }
+.fullscreen-panel:is(:fullscreen, .is-expanded) > .panel-head { flex: none; }
+.map-panel:is(:fullscreen, .is-expanded) .flight-charts { flex: 1; min-height: 410px; display: grid;
+  grid-template-rows: minmax(175px, 3fr) minmax(205px, 2fr); }
+.map-panel:is(:fullscreen, .is-expanded) :is(.map-chart, .profile-panel) { display: flex; flex-direction: column; min-height: 0; }
+.map-panel:is(:fullscreen, .is-expanded) :is(.map-stage, .height-plot),
+.calibration-curve:is(:fullscreen, .is-expanded) .curve-plot { flex: 1; min-height: 95px; height: 0; }
+.calibration-original:is(:fullscreen, .is-expanded) .document-scroll { flex: 1; min-height: 110px; max-height: none; }
 .numeric { font-family: ui-monospace, "SFMono-Regular", Consolas, monospace; font-variant-numeric: tabular-nums; }
 .break-all { overflow-wrap: anywhere; }
 .scrubber { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-top: 1px solid var(--border); font-size: .78rem; }
@@ -161,7 +197,7 @@ details[open] > summary { margin-bottom: 8px; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
 @media (max-width: 920px) {
   .shell { width: min(100% - 32px, 1320px); }
-  .flight-grid { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 12px; }
+  .flight-grid { gap: 12px; }
   .calibration-grid { grid-template-columns: 1fr; }
   .metric-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 }
@@ -174,8 +210,7 @@ details[open] > summary { margin-bottom: 8px; }
   .local-status { display: none; }
   main.shell { padding-top: 22px; }
   .flight-grid, .inspection-grid, .landing-notes { grid-template-columns: minmax(0, 1fr); }
-  .profile-panel { grid-row: 2; }
-  .track-map { height: 270px; }
+  .map-stage { height: 270px; }
   .landing { margin-top: 18px; }
   .mode-bar .actions select { font-size: .74rem; }
   .checks { grid-template-columns: repeat(2, minmax(0, 1fr)); }

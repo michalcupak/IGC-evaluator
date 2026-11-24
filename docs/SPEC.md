@@ -20,7 +20,7 @@ Samostatné budoucí úkoly mimo tento katalog: rekordy, soutěžní bodování,
 - Excelová šablona je pevnou součástí vydané verze aplikace a jejího offline balíčku. Uživatel ji při založení ani při dalších hodnoceních nenahrává; vazbu verze aplikace, šablony a exportního mapování určuje `EXCEL_EXPORT.md`.
 - Výpočet používá vydání předpisů podporovaná verzí jádra a jejich identitu zpřístupní v aplikaci a uloženém výsledku.
 - Vývoj může používat npm a Node.js. Verze závislostí zvolit při implementaci a uzamknout lockfilem.
-- Mapový podklad je volitelný. Trať, body a zóny musí být pro kontrolu dostupné i bez něj.
+- Mapový podklad a výška terénu mohou používat volitelné online dlaždice. Trať, body, zóny a naměřené výšky jsou pro kontrolu dostupné offline. Terénní model slouží k zobrazení a nepoužívá se ve sportovním výpočtu.
 - První verze má zvládnout celý dodaný let bez zablokování ovládání. Případnou práci ve workeru zdůvodnit skutečnou potřebou.
 
 ## 3. Uživatelský postup

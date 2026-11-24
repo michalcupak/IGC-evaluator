@@ -1,4 +1,5 @@
-import { expect, test, type Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { expect, test } from "./fixtures.js";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { strFromU8, unzipSync } from "fflate";
@@ -37,6 +38,7 @@ async function confirmRelease(page: Page) {
 
 test("M5 stáhne oba režimy z hodnocení a oddělí historii i dva různé lety", async ({ page }) => {
   const external: string[] = [];
+  await page.addInitScript(() => Object.defineProperty(navigator, "onLine", { get: () => false }));
   await page.context().route("**/*", (route) => {
     const url = new URL(route.request().url());
     if (url.protocol.startsWith("http") && url.hostname !== "127.0.0.1") {

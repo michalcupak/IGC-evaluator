@@ -19,6 +19,14 @@ Otevřete v prohlížeči místní adresu z terminálu. Aplikace zpracovává le
 
 V části **Hodnocení letu** klikněte na **Vybrat IGC** nebo přetáhněte soubor do okna. Zkontrolujte datum a identitu loggeru. Předletovou deklaraci a diagnostiku najdete v části **Zdroj a důkazy**. Časy v aplikaci jsou v UTC.
 
+### Mapa a barogram
+
+Mapu posunete tažením a přiblížíte nebo oddálíte kolečkem či tlačítky **+** a **−**. Po zaměření mapy fungují i šipky a klávesy `+` a `−`. **Celý let** obnoví celkový pohled. **Okolí bodu** přiblíží vybraný úsek i v barogramu. Tlačítko **Celá obrazovka** zvětší mapu a barogram společně.
+
+Mapa zobrazuje startovní a cílovou pásku a zóny otočných bodů podle zobrazené trati. Pásky mají modrou a červenou barvu. Fialový kruh značí válec a přerušované paprsky hranice sektoru. V barogramu je tlaková výška oranžovočervená a výška GNSS modrá přerušovaná. Kalibrovaná tlaková výška má fialovou čáru.
+
+**Mapový podklad** a **Terén** můžete vypnout samostatně. Při zapnutí se stahují dlaždice pro zobrazenou oblast a terénní dlaždice pod letovou stopou. IGC zůstává v prohlížeči. Bez připojení můžete dál pracovat s letovou stopou a barogramem. Zelená čára ukazuje přibližnou výšku terénu z digitálního modelu. Pod barogramem je hodnota pro právě vybraný zaznamenaný fix. [Mapový podklad OpenStreetMap](https://www.openstreetmap.org/copyright) · [Terénní model Mapzen](https://registry.opendata.aws/terrain-tiles/) · [Zdroje terénního modelu](https://github.com/tilezen/joerd/blob/master/docs/attribution.md)
+
 ### Výškový režim a pravidla
 
 Nové hodnocení používá původní tlakové výšky. Chcete-li počítat s kalibrovanými výškami, vyberte potvrzenou kalibraci pro daný logger a zapněte **Použít kalibrační korekci výšek**. Použitelnost kalibrace uvidíte v dokladech každého nároku. Pro stříbro a zlato je v **Přehledu výkonů** samostatná volba výšek GNSS ze schváleného polohového zapisovače bez použitelné barometrické výšky.
@@ -45,6 +53,8 @@ V části **Rozsah hledání a varianty** zjistíte, co aplikace prověřila. P�
 2. U PDF nebo obrázku podle potřeby použijte **Otočit o 90°** nebo **Vybrat výřez tabulky**. Tlačítko **Přečíst tabulku** nebo **Přečíst výřez** připraví návrh přepisu. U vícestránkové tabulky přečtěte postupně všechny stránky.
 3. Porovnejte přepis s originálem. Zkontrolujte logger, datum, jednotky, význam sloupců a všechny hodnoty. Vyplňte **Potvrdil(a)**, zaškrtněte potvrzení kontroly a použijte **Potvrdit a uložit**.
 4. Vraťte se do **Hodnocení letu**, vyberte uloženou revizi a zapněte korekci. Tlačítkem **Záloha JSON** v knihovně si můžete uložit přepis pro obnovení na jiném zařízení.
+
+U potvrzené revize otevře **Zobrazit křivku** graf korekce podle indikované výšky. Korekce v grafu odpovídá rozdílu etalon minus indikace. Tlačítko **Celá obrazovka** je u křivky i u otevřeného náhledu dokladu.
 
 ## Export do Excelu
 

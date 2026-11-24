@@ -5,10 +5,11 @@ import {
   type CalibrationDraft, type CalibrationRecord, type ColumnRole, type DraftCell, type Rect, type Unit,
 } from "../../src/calibration-record.js";
 import { sha256Hex } from "../../src/sha256.js";
+import { CalibrationCurve } from "./calibration-curve.js";
 import { attachSource, readSource, saveCalibration } from "./calibration-storage.js";
 import type { ReadableDocument, RenderedPage } from "./document-reader.js";
 import { download, downloadJson, errorMessage } from "./files.js";
-import { FileButton } from "./ui.js";
+import { FileButton, FullscreenButton, useFullscreenPanel } from "./ui.js";
 
 const roleLabels: Record<ColumnRole, string> = {
   indicated: "Indikace", etalon: "Etalon ISA", correction: "Korekce (+)", error: "Chyba (−)",
@@ -42,6 +43,9 @@ export function CalibrationPanel({ records, changed }: { records: CalibrationRec
   const [confirmedBy, setConfirmedBy] = useState("");
   const [reviewed, setReviewed] = useState(false);
   const [sourcePresence, setSourcePresence] = useState<Set<string>>(new Set());
+  const [curveHash, setCurveHash] = useState<string>();
+  const originalPanel = useFullscreenPanel();
+  const curve = records.find(({ calibrationSha256 }) => calibrationSha256 === curveHash) ?? records[0];
   const documentRef = useRef<ReadableDocument | null>(null);
   const canvasHost = useRef<HTMLDivElement>(null);
   const viewport = useRef<HTMLDivElement>(null);
@@ -130,6 +134,7 @@ export function CalibrationPanel({ records, changed }: { records: CalibrationRec
       const record = await readCalibrationRecord(data);
       await saveCalibration(record);
       await changed();
+      setCurveHash(record.calibrationSha256);
       setNotice("Potvrzená revize byla obnovena. Dostupnost originálu je uvedena u přepisu.");
       return;
     }
@@ -208,6 +213,7 @@ export function CalibrationPanel({ records, changed }: { records: CalibrationRec
       confirmedBy: confirmedBy.trim(), confirmedAt: new Date().toISOString() });
     await saveCalibration(await readCalibrationRecord(record), blob);
     await changed();
+    setCurveHash(record.calibrationSha256);
     setDraft(null);
     await preview();
     setNotice("Přepis byl potvrzen a uložen do knihovny.");
@@ -270,8 +276,10 @@ export function CalibrationPanel({ records, changed }: { records: CalibrationRec
     {notice && <p className="message" role="status">{notice}</p>}
     {working && <p className="message" role="status">{working}</p>}
     {draft && <div className="calibration-grid">
-      <section className="panel">
-        <header className="panel-head"><h2>Originál</h2><small>{draft.source?.name ?? "Ruční zadání"}</small></header>
+      <section ref={originalPanel.ref} className={"panel calibration-original fullscreen-panel" + (originalPanel.fallback ? " is-expanded" : "")}>
+        <header className="panel-head"><h2>Originál</h2><div className="actions compact">
+          <small>{draft.source?.name ?? "Ruční zadání"}</small>{page && <FullscreenButton panel={originalPanel} />}
+        </div></header>
         {page ? <>
           <div className="actions compact panel-tools">
             <button className="button small" disabled={!!working || page.page <= 1}
@@ -397,6 +405,7 @@ export function CalibrationPanel({ records, changed }: { records: CalibrationRec
         </fieldset>
       </section>
     </div>}
+    {curve && <CalibrationCurve label={calibrationLabel(curve)} rows={curve.metres} />}
     <section className="panel calibration-library">
       <header className="panel-head"><h2>Uložené kalibrace</h2><small>{records.length} revizí</small></header>
       {records.length === 0 && <p className="panel-body hint">Tady se zobrazí potvrzené přepisy.</p>}
@@ -405,6 +414,10 @@ export function CalibrationPanel({ records, changed }: { records: CalibrationRec
           <p>{record.rows.length} řádků · {record.confirmedBy} · {sourcePresence.has(record.source.sha256)
             ? "originál přiložen" : "originál chybí"} · {record.calibrationSha256.slice(0, 8)}</p></div>
         <div className="actions">
+          <button className="button small" onClick={() => {
+            setCurveHash(record.calibrationSha256);
+            document.getElementById("calibration-curve")?.scrollIntoView({ block: "nearest" });
+          }}>Zobrazit křivku</button>
           <button className="button small" disabled={!!working}
             onClick={() => void run("Načítám revizi…", () => editRevision(record))}>Nová revize</button>
           <button className="button small" onClick={() =>

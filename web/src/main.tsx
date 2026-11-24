@@ -12,7 +12,7 @@ import { readCalibrations } from "./calibration-storage.js";
 import { ExcelPanel } from "./excel-panel.js";
 import { download, downloadJson, errorMessage } from "./files.js";
 import { FlightEngine } from "./flight-engine.js";
-import { FlightView } from "./flight-view.js";
+import { FlightView, type MapLayers } from "./flight-view.js";
 import type { FlightData } from "./flight-worker.js";
 import { FileButton } from "./ui.js";
 import "./styles.css";
@@ -82,6 +82,7 @@ class ArchiveErrorBoundary extends Component<{ children: ReactNode }, { failed: 
 
 function App() {
   const [view, setView] = useState<View>("flight");
+  const [mapLayers, setMapLayers] = useState<MapLayers>({ basemap: true, terrainEnabled: true });
   const [session, setSession] = useState<Session | null>(null);
   const [records, setRecords] = useState<CalibrationRecord[]>([]);
   const [available, setAvailable] = useState<CalibrationRef | null>(null);
@@ -294,7 +295,8 @@ function App() {
             onSelect={changeCalibration} onToggle={toggleCalibration} showLibrary={() => setView("calibration")} />
           <ArchiveErrorBoundary key={session.archiveViewId ?? session.result.id}>
             <FlightView flight={session.flight} result={session.result} calibration={chartCalibration}
-              archived={session.archiveViewId !== null} busy={!!work} onChange={changeSelections}
+              archived={session.archiveViewId !== null} busy={!!work} mapLayers={mapLayers} onMapLayers={setMapLayers}
+              onChange={changeSelections}
               onExportFix={(kind, index) => updateExcelInputs({ ...excelInputs, [kind]: index })} />
           </ArchiveErrorBoundary>
           <ExcelPanel flight={session.flight} inputs={excelInputs} changed={updateExcelInputs} busy={!!work}

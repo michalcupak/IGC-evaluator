@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import type { ConfirmedCalibration } from "../../src/calibration.js";
 import type { EvaluationSelections, EvaluationSnapshot, ReleaseSelection } from "../../src/evaluation.js";
 import type { GroundEvent } from "../../src/excel-fields.js";
@@ -7,10 +7,12 @@ import type { Coordinates } from "../../src/geodesy.js";
 import type { IgcFix } from "../../src/igc.js";
 import type { DistanceVariant } from "../../src/performance-distance.js";
 import { pressureHeights } from "../../src/pressure.js";
-import { FlightMap, FlightProfile, fixFocus, type Focus, type WindowRange } from "./flight-plots.js";
+import { FlightMap } from "./flight-map.js";
+import { FlightProfile, fixFocus, type Focus, type WindowRange } from "./flight-plots.js";
 import { PerformancePanel } from "./performance-panel.js";
 import type { FlightData } from "./flight-worker.js";
-import { fmt, km } from "./ui.js";
+import { useOnline, useTerrain } from "./terrain.js";
+import { fmt, FullscreenButton, km, useFullscreenPanel } from "./ui.js";
 
 type FixEvidence = {
   elapsedSeconds: number;
@@ -48,17 +50,28 @@ function recordedStatus(value: string) {
   return value === "manual_override" ? "Ruční volba" : value === "confirmed" ? "Potvrzeno" : "Kandidát";
 }
 
-export function FlightView({ flight, result, calibration, archived, busy, onChange, onExportFix }:
+export interface MapLayers {
+  readonly basemap: boolean;
+  readonly terrainEnabled: boolean;
+}
+
+export function FlightView({ flight, result, calibration, archived, busy, mapLayers, onMapLayers, onChange, onExportFix }:
   { flight: FlightData; result: EvaluationSnapshot; calibration: ConfirmedCalibration | null;
-    archived: boolean; busy: boolean; onChange: (selections: EvaluationSelections) => void;
+    archived: boolean; busy: boolean; mapLayers: MapLayers; onMapLayers: (layers: MapLayers) => void;
+    onChange: (selections: EvaluationSelections) => void;
     onExportFix: (kind: GroundEvent, index: number) => void }) {
   const [current, setCurrent] = useState<Focus | null>(null);
   const [range, setRange] = useState<WindowRange | null>(null);
   const [evidence, setEvidence] = useState<FixEvidence | null>(null);
   const [performanceMap, setPerformanceMap] = useState<{ revision: number; variant: DistanceVariant | null } | null>(null);
+  const { basemap, terrainEnabled } = mapLayers;
+  const [mapReset, setMapReset] = useState(0);
+  const panel = useFullscreenPanel();
+  const online = useOnline();
+  const terrain = useTerrain(flight.fixes, terrainEnabled, online);
   const first = flight.fixes.find((fix) => fix.time?.elapsedSeconds != null);
   const last = flight.fixes.findLast((fix) => fix.time?.elapsedSeconds != null);
-  const focus = current ?? (first ? fixFocus(first) : null);
+  const focus = useMemo(() => current ?? (first ? fixFocus(first) : null), [current, first]);
   const fix = focus ? flight.fixes[focus.fixIndex] : null;
   const claim = result.claims[0];
   const course = claim?.course;
@@ -173,22 +186,42 @@ export function FlightView({ flight, result, calibration, archived, busy, onChan
         <small>Formální uznání neověřeno</small></div>
     </div>
 
-    <div className="flight-grid">
-      <section className="panel map-panel" id="flight-map">
-        <header className="panel-head">
-          <h2>Mapa letu</h2>
-          <div className="actions compact">
-            <button className="button small" onClick={() => { setRange(null); setPerformanceMap(null); }}
-              disabled={!range && activeVariant === undefined}>Celý let</button>
-            <button className="button small" onClick={() => focus?.elapsed != null && zoomAt(focus.elapsed)}
-              disabled={focus?.elapsed == null}>Okolí bodu</button>
+    <section ref={panel.ref} className={"panel map-panel fullscreen-panel" + (panel.fallback ? " is-expanded" : "")} id="flight-map">
+      <header className="panel-head map-heading">
+        <h2>Mapa letu a barogram</h2>
+        <div className="actions compact">
+          <label><input type="checkbox" checked={basemap} onChange={(event) =>
+            onMapLayers({ ...mapLayers, basemap: event.target.checked })} /> Mapový podklad</label>
+          <label><input type="checkbox" checked={terrainEnabled} onChange={(event) =>
+            onMapLayers({ ...mapLayers, terrainEnabled: event.target.checked })} /> Terén</label>
+          <button className="button small" onClick={() => { setRange(null); setPerformanceMap(null); setMapReset((key) => key + 1); }}>
+            Celý let</button>
+          <button className="button small" onClick={() => focus?.elapsed != null && zoomAt(focus.elapsed)}
+            disabled={focus?.elapsed == null}>Okolí bodu</button>
+          <FullscreenButton panel={panel} />
+        </div>
+      </header>
+      <div className="flight-charts">
+        <div className="map-chart">
+          <FlightMap key={mapReset} {...{ flight, result, range, focus, basemap, online }} variant={activeVariant} onFix={selectFix} />
+        </div>
+        <div className="profile-panel">
+          <header className="panel-head"><h2>Barogram</h2><small>{range ? "Přiblížený úsek" : "Celý záznam"}</small></header>
+          <FlightProfile fixes={flight.fixes} {...{ range, focus, calibration, terrain, terrainEnabled }} onFix={selectFix} />
+          <div className="scrubber">
+            <button className="button small" aria-label="Předchozí fix" disabled={!fix || fix.index <= 0}
+              onClick={() => fix && selectFix(flight.fixes[fix.index - 1]!)}>‹</button>
+            <input type="range" aria-label="Posun po fixech" min={0} max={Math.max(0, flight.fixes.length - 1)}
+              value={focus?.fixIndex ?? 0} onChange={(event) => selectFix(flight.fixes[Number(event.target.value)]!)} />
+            <button className="button small" aria-label="Následující fix" disabled={!fix || fix.index >= flight.fixes.length - 1}
+              onClick={() => fix && selectFix(flight.fixes[fix.index + 1]!)}>›</button>
+            <span className="numeric">#{fix?.index ?? "—"}</span>
           </div>
-        </header>
-        <FlightMap {...{ flight, result, range, focus }} variant={activeVariant} onFix={selectFix} />
-        <div className="plot-key map-key"><span className="raw">Letová stopa</span>
-          {activeVariant !== null && <span className="route">{activeVariant ? "Trať z přehledu výkonů" : "Hodnocená trať a zóny"}</span>}</div>
-      </section>
+        </div>
+      </div>
+    </section>
 
+    <div className="flight-grid">
       <section className="panel events-panel">
         <header className="panel-head"><h2>Události</h2><small>UTC</small></header>
         {!selections.release && <p className="message inside">Vyberte vypnutí v návrzích nebo na časové ose.</p>}
@@ -201,20 +234,6 @@ export function FlightView({ flight, result, calibration, archived, busy, onChan
               <td className="numeric">{evidenceTime(item)}</td><td>{state}</td>
             </tr>)}</tbody>
           </table>
-        </div>
-      </section>
-
-      <section className="panel profile-panel">
-        <header className="panel-head"><h2>Barogram</h2><small>{range ? "Přiblížený úsek" : "Celý záznam"}</small></header>
-        <FlightProfile fixes={flight.fixes} {...{ range, focus, calibration }} onFix={selectFix} />
-        <div className="scrubber">
-          <button className="button small" aria-label="Předchozí fix" disabled={!fix || fix.index <= 0}
-            onClick={() => fix && selectFix(flight.fixes[fix.index - 1]!)}>‹</button>
-          <input type="range" aria-label="Posun po fixech" min={0} max={Math.max(0, flight.fixes.length - 1)}
-            value={focus?.fixIndex ?? 0} onChange={(event) => selectFix(flight.fixes[Number(event.target.value)]!)} />
-          <button className="button small" aria-label="Následující fix" disabled={!fix || fix.index >= flight.fixes.length - 1}
-            onClick={() => fix && selectFix(flight.fixes[fix.index + 1]!)}>›</button>
-          <span className="numeric">#{fix?.index ?? "—"}</span>
         </div>
       </section>
 
