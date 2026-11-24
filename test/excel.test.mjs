@@ -361,11 +361,28 @@ const evaluationFor = (source, heightSelection, selections = {
   release: { fixIndex: fixAt("08:59:18"), status: "manual_override", source: "user", note: "Referenční fix." },
   endFixIndex: fixAt("15:23:13"), distanceOrigin: { kind: "release" },
   course: { turnpointOrder: [1, 2], startId: null, finishId: null },
+  performances: { rollStartFixIndex: fixAt("08:55:59"), gnssPositionRecorder: false },
 }) => evaluateDiamondFlight(source, {
   id: "m5-reference", evaluationAsOf: "2026-11-23T12:00:00.000Z", coreVersion: "m3-1", selections, heightSelection,
 });
 const m5Inputs = { takeoff: fixAt("08:55:59"), landing: fixAt("15:23:13"), administration: {} };
 const m5Base = { flight, inputs: m5Inputs, template: m5Template, manifest: m5Manifest, exportedAt: "2026-11-23T13:00:00.000Z" };
+
+test("pole Vzlet použije rozjezd z hodnocení před dříve uloženým fixem exportu", async () => {
+  const evaluation = evaluationFor(flight);
+  const withRollStart = (rollStartFixIndex) => ({ ...evaluation, selections: { ...evaluation.selections,
+    performances: { ...evaluation.selections.performances, rollStartFixIndex } } });
+  await assert.rejects(exportEvaluationWorkbook({ ...m5Base, evaluation: withRollStart(null) }), /začátku rozjezdu/);
+  await assert.rejects(exportEvaluationWorkbook({
+    ...m5Base, evaluation: withRollStart(evaluation.selections.release.fixIndex),
+  }), /rozjezdu musí předcházet vypnutí/);
+  const { workbook, record } = await exportEvaluationWorkbook({
+    ...m5Base, evaluation, inputs: { ...m5Inputs, takeoff: m5Inputs.takeoff + 1 },
+  });
+  assert.equal(record.inputs.takeoff, m5Inputs.takeoff);
+  const times = cells(xml(unzipSync(workbook), sheetPath(2)));
+  near(Number(value(times.get("C3"))) * 86400, 8 * 3600 + 55 * 60 + 59);
+});
 
 test("M5 zabalí čistou v4-3 a promítne skutečné hodnocení v obou režimech", async () => {
   assert.deepEqual(m5Template, original);
@@ -504,6 +521,7 @@ test("M5 zachová důkaz směru cíle a nulovou kalibrovanou výšku běžného 
   const evaluation = evaluationFor(source, undefined, {
     release: { fixIndex: 1, status: "manual_override", source: "user", note: "Test." },
     endFixIndex: null, distanceOrigin: null, course: { turnpointOrder: [1, 2], startId: null, finishId: null },
+    performances: { rollStartFixIndex: 0, gnssPositionRecorder: false },
   });
   const finish = evaluation.claims[0].course.selected.finish;
   assert.equal(finish.evidence.representativeFix.fixIndex, 6);

@@ -5,8 +5,9 @@ import { parseArgs } from "node:util";
 import { ConfirmedCalibration } from "./calibration.js";
 import { calibrationFromRecord, readCalibrationRecord } from "./calibration-record.js";
 import { readEvaluationArchive, validIndex } from "./evaluation-archive.js";
+import { eventIndex, proposedGroundEvents, withEvent } from "./evaluation-events.js";
 import type { TurnpointOrder } from "./diamond-course.js";
-import { evaluateDiamondFlight, evaluationCoreVersion, type ReleaseSelection } from "./evaluation.js";
+import { evaluateDiamondFlight, evaluationCoreVersion, type EvaluationSelections, type ReleaseSelection } from "./evaluation.js";
 import type { DistanceOrigin } from "./flight-analysis.js";
 import { isPositionFix } from "./flight-evidence.js";
 import { importIgc, type ImportedIgc } from "./igc.js";
@@ -154,11 +155,15 @@ export async function runEvaluationCommand(args: string[]) {
       : ConfirmedCalibration.fromVerifiedJson(data, oldRef?.id === id ? oldRef : { id, revision: 1 });
     heightSelection = { heightCorrectionMode: "pressure_calibrated", calibration };
   }
+  let selections: EvaluationSelections = { release, endFixIndex, distanceOrigin, course: { turnpointOrder, startId, finishId },
+    ...(performances ? { performances } : {}) };
+  for (const kind of proposedGroundEvents) {
+    const index = previous?.selections.confirmedEvents?.[kind];
+    if (index !== undefined && index === eventIndex(selections, kind)) selections = withEvent(selections, kind, index, "confirmed");
+  }
   const result = evaluateDiamondFlight(flight, {
     id: previous?.id ?? randomUUID(), evaluationAsOf: new Date().toISOString(), coreVersion: evaluationCoreVersion, previous,
-    selections: { release, endFixIndex, distanceOrigin, course: { turnpointOrder, startId, finishId },
-      ...(performances ? { performances } : {}) },
-    heightSelection,
+    selections, heightSelection,
   });
   const json = JSON.stringify(result, null, 2);
   if (values.write) {

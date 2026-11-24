@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { expect, test } from "./fixtures.js";
+import { expect, openEventProposals, test } from "./fixtures.js";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { strFromU8, unzipSync } from "fflate";
@@ -28,9 +28,11 @@ async function points(page: Page, source: string, takeoff: string, landing: stri
     expect(index).toBeGreaterThanOrEqual(0);
     await page.getByLabel("Index fixu · " + label).fill(String(index));
   }
+  await page.getByRole("button", { name: "Použít indexy" }).click();
 }
 
 async function confirmRelease(page: Page) {
+  await openEventProposals(page, "Vypnutí");
   const logger = page.locator(".candidate").filter({ hasText: "Začátek bezmotorového letu z loggeru" });
   await logger.getByRole("button", { name: "Potvrdit", exact: true }).click();
   await expect(page.locator(".event-table")).toContainText("VBT");
@@ -59,6 +61,7 @@ test("M5 stáhne oba režimy z hodnocení a oddělí historii i dva různé lety
   const saved = JSON.parse(String(rawArchive.bytes));
   expect(saved.heightCorrectionMode).toBe("pressure_raw");
   expect(saved.excelExports).toHaveLength(1);
+  expect(saved.selections.performances.rollStartFixIndex).toBe(saved.excelExports[0].inputs.takeoff);
   expect(saved.excelExports[0].workbookSha256).toBe(createHash("sha256").update(raw.bytes).digest("hex"));
   expect(saved.excelExports[0].calculation.correctedDistanceM).toBeCloseTo(510_080.77, 2);
   expect(saved.excelExports[0].exportMappingVersion).toBe("v4-3-5");
@@ -88,7 +91,7 @@ test("M5 stáhne oba režimy z hodnocení a oddělí historii i dva různé lety
   const updated = JSON.parse(String((await download(page, "Uložit hodnocení")).bytes));
   expect(updated.excelExports).toHaveLength(2);
   expect(updated.excelExports[0]).toEqual(oldExport);
-  expect(updated.excelExports[1].evaluationRevision).toBe(4);
+  expect(updated.excelExports[1].evaluationRevision).toBe(saved.revision + 1);
   expect(updated.excelExports[1].appliedCalibrationRef.calibrationSha256).toBe(custom.calibrationSha256);
   expect(updated.excelExports[1].workbookSha256).toBe(createHash("sha256").update(calibrated.bytes).digest("hex"));
   const calParts = unzipSync(calibrated.bytes);
@@ -142,9 +145,24 @@ test("neplatný exportní fix nezneplatní archiv hodnocení", async ({ page }) 
   await expect(page.getByRole("alert")).toContainText("index fixu vzletu nebo přistání od nuly");
   await expect(page.getByRole("heading", { name: "Barogram", exact: true })).toBeVisible();
   await expect(takeoff).toHaveValue("");
-  await takeoff.fill("2");
+  await takeoff.pressSequentially("123", { delay: 90 });
+  await expect(takeoff).toHaveValue("123");
+  await expect(page.getByRole("button", { name: "Stáhnout XLSX" })).toBeDisabled();
+  await page.getByRole("button", { name: "Použít indexy" }).click();
   await expect(page.getByRole("alert")).toHaveCount(0);
   const repaired = JSON.parse(String((await download(page, "Uložit hodnocení")).bytes));
-  expect(repaired.excelInputs.takeoff).toBe(2);
+  expect(repaired.excelInputs.takeoff).toBe(123);
   expect(repaired.id).toBe(saved.id);
+
+  await upload(page, "Otevřít hodnocení", {
+    name: archive.name, mimeType: "application/json", buffer: Buffer.from(JSON.stringify({
+      ...saved, excelInputs: { takeoff: 2, landing: null, administration: {} },
+    })),
+  });
+  await expect(takeoff).toHaveValue("");
+  await expect(page.locator("#excel-export")).toContainText("Ve starším hodnocení byl pro Vzlet zvolen fix #2");
+  await takeoff.fill("2");
+  await takeoff.press("Enter");
+  const confirmed = JSON.parse(String((await download(page, "Uložit hodnocení")).bytes));
+  expect(confirmed.selections.performances.rollStartFixIndex).toBe(2);
 });

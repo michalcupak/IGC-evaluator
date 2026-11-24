@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import type { CalibrationRef } from "../../src/calibration.js";
 import { calibrationFromRecord, calibrationRef, type CalibrationRecord } from "../../src/calibration-record.js";
 import { readEvaluationArchive } from "../../src/evaluation-archive.js";
+import { eventIndex, withEvent, type EventKind } from "../../src/evaluation-events.js";
 import type { EvaluationSelections, EvaluationSnapshot } from "../../src/evaluation.js";
 import type { ExcelExportRecord } from "../../src/excel-evaluation.js";
 import { readExcelInputs, type ExcelInputs } from "../../src/excel-fields.js";
@@ -24,10 +25,6 @@ type Snapshot = EvaluationSnapshot & {
 };
 type Session = { readonly flight: FlightData; readonly name: string; readonly result: Snapshot; readonly archiveViewId: string | null };
 
-function withLanding(selections: EvaluationSelections, landingFixIndex: number | null): EvaluationSelections {
-  return { ...selections, performances: { rollStartFixIndex: null, gnssPositionRecorder: false,
-    ...selections.performances, landingFixIndex } };
-}
 type View = "flight" | "calibration";
 const keyFor = (record: CalibrationRecord) => record.calibrationSha256;
 const emptyExcelInputs = readExcelInputs(undefined);
@@ -152,9 +149,11 @@ function App() {
   ) {
     if (!session || !engine.current) return;
     const previous = session.result;
+    let nextSelections = selections;
     const earlierLanding = inputs?.landing == null ? null : session.flight.fixes[inputs.landing];
-    const nextSelections = selections.performances?.landingFixIndex === undefined && earlierLanding && isPositionFix(earlierLanding)
-      ? withLanding(selections, earlierLanding.index) : selections;
+    if (selections.performances?.landingFixIndex === undefined && earlierLanding && isPositionFix(earlierLanding)) {
+      nextSelections = withEvent(nextSelections, "landing", earlierLanding.index);
+    }
     const result = await engine.current.evaluate({ id: previous.id, previous,
       calibration, selections: nextSelections, evaluationAsOf: new Date().toISOString() });
     setSession({ ...session, result: { ...result, excelInputs: inputs, excelExports: previous.excelExports },
@@ -171,6 +170,14 @@ function App() {
 
   function changeSelections(selections: EvaluationSelections) {
     void run("Přepočítávám let…", () => evaluate(selections, requireApplied()));
+  }
+
+  function changeEvent(kind: EventKind, index: number | null, status: "confirmed" | "manual_override") {
+    if (!session) return;
+    const selections = withEvent(session.result.selections, kind, index, status);
+    const inputs = kind === "rollStart" ? { ...excelInputs, takeoff: index }
+      : kind === "landing" ? { ...excelInputs, takeoff: legacyTakeoff ?? excelInputs.takeoff, landing: index } : session.result.excelInputs;
+    void run("Přepočítávám let…", () => evaluate(selections, requireApplied(), inputs));
   }
 
   function changeCalibration(record?: CalibrationRecord) {
@@ -213,28 +220,45 @@ function App() {
 
   const savedExcelInputs = session?.result.excelInputs;
   const performanceLanding = session?.result.selections.performances?.landingFixIndex ?? null;
-  const { inputs: excelInputs, problem: excelInputProblem } = useMemo(() => {
+  const rollStart = session?.result.selections.performances?.rollStartFixIndex ?? null;
+  const { inputs: excelInputs, legacyTakeoff, problem: excelInputProblem } = useMemo(() => {
     try {
-      readExcelInputs(savedExcelInputs);
-      return { inputs: savedExcelInputs ?? { ...emptyExcelInputs, landing: performanceLanding }, problem: "" };
+      const inputs = readExcelInputs(savedExcelInputs);
+      return { inputs: { ...inputs, takeoff: rollStart, landing: performanceLanding ?? inputs.landing },
+        legacyTakeoff: rollStart === null ? inputs.takeoff : null, problem: "" };
     } catch (cause) {
-      return { inputs: emptyExcelInputs, problem: errorMessage(cause) };
+      return { inputs: emptyExcelInputs, legacyTakeoff: null, problem: errorMessage(cause) };
     }
-  }, [savedExcelInputs, performanceLanding]);
+  }, [savedExcelInputs, performanceLanding, rollStart]);
   const savedExcelExports = session?.result.excelExports;
   const excelHistoryProblem = savedExcelExports !== undefined && !Array.isArray(savedExcelExports)
     ? "Seznam historických exportů v tomto archivu má neplatný formát." : "";
 
   function updateExcelInputs(inputs: ExcelInputs) {
     if (!session) return;
-    const landing = inputs.landing === null ? null : session.flight.fixes[inputs.landing];
-    if (inputs.landing !== excelInputs.landing && inputs.landing !== performanceLanding &&
-        (inputs.landing === null || (landing && isPositionFix(landing)))) {
-      const selections = withLanding(session.result.selections, inputs.landing);
-      void run("Přepočítávám výkon podle přistání…", () => evaluate(selections, requireApplied(), inputs));
+    let selections = session.result.selections;
+    const releaseTime = session.result.release.selected?.evidence.elapsedSeconds;
+    for (const [field, kind] of [["takeoff", "rollStart"], ["landing", "landing"]] as const) {
+      if (inputs[field] === excelInputs[field]) continue;
+      const index = inputs[field];
+      if (index !== null) {
+        const fix = session.flight.fixes[index];
+        const error = !fix || !isPositionFix(fix)
+          ? (kind === "rollStart" ? "Začátek rozjezdu" : "Přistání") + " vyžaduje časovaný fix s platnou polohou."
+          : releaseTime != null && kind === "rollStart" && fix.time.elapsedSeconds >= releaseTime
+            ? "Začátek rozjezdu musí předcházet vypnutí."
+            : releaseTime != null && kind === "landing" && fix.time.elapsedSeconds <= releaseTime
+              ? "Přistání musí následovat po vypnutí." : "";
+        if (error) { setExcelStatus({ error, notice: "" }); return; }
+      }
+      if (index !== eventIndex(selections, kind)) selections = withEvent(selections, kind, index);
+    }
+    const savedInputs = { ...inputs, takeoff: inputs.takeoff ?? legacyTakeoff };
+    if (selections !== session.result.selections) {
+      void run("Přepočítávám výkon podle událostí…", () => evaluate(selections, requireApplied(), savedInputs));
       return;
     }
-    setSession({ ...session, result: { ...session.result, excelInputs: inputs } });
+    setSession({ ...session, result: { ...session.result, excelInputs: savedInputs } });
     setExcelStatus({ error: "", notice: "" });
   }
 
@@ -296,10 +320,10 @@ function App() {
           <ArchiveErrorBoundary key={session.archiveViewId ?? session.result.id}>
             <FlightView flight={session.flight} result={session.result} calibration={chartCalibration}
               archived={session.archiveViewId !== null} busy={!!work} mapLayers={mapLayers} onMapLayers={setMapLayers}
-              onChange={changeSelections}
-              onExportFix={(kind, index) => updateExcelInputs({ ...excelInputs, [kind]: index })} />
+              onChange={changeSelections} onEvent={changeEvent} />
           </ArchiveErrorBoundary>
-          <ExcelPanel flight={session.flight} inputs={excelInputs} changed={updateExcelInputs} busy={!!work}
+          <ExcelPanel key={"excel-" + (session.archiveViewId ?? session.result.id)}
+            flight={session.flight} inputs={excelInputs} legacyTakeoff={legacyTakeoff} changed={updateExcelInputs} busy={!!work}
             error={excelStatus.error || excelInputProblem || excelHistoryProblem}
             notice={excelStatus.notice} exports={Array.isArray(savedExcelExports) ? savedExcelExports.length : 0} onExport={exportExcel} />
         </div> : <div className="landing">

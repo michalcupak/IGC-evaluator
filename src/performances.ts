@@ -382,7 +382,7 @@ export function evaluatePerformances(
     } as const;
   });
 
-  return { claims, landing: landing ? recordedEvidence(landing, heights) : null,
+  return { claims, rollStart: roll ? recordedEvidence(roll, heights) : null, landing: landing ? recordedEvidence(landing, heights) : null,
     pilotHistory: "unknown", badgeAward: "not_determined" } as const;
 }
 

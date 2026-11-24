@@ -21,25 +21,31 @@ V části **Hodnocení letu** klikněte na **Vybrat IGC** nebo přetáhněte sou
 
 ### Mapa a barogram
 
-Mapu posunete tažením a přiblížíte nebo oddálíte kolečkem či tlačítky **+** a **−**. Po zaměření mapy fungují i šipky a klávesy `+` a `−`. **Celý let** obnoví celkový pohled. **Okolí bodu** přiblíží vybraný úsek i v barogramu. Tlačítko **Celá obrazovka** zvětší mapu a barogram společně.
+Mapu posunete tažením a přiblížíte nebo oddálíte kolečkem či tlačítky **+** a **−**. Po zaměření mapy fungují i šipky a klávesy `+` a `−`. **Celý let** obnoví celkový pohled. **Okolí bodu** přiblíží mapu i barogram kolem vybraného fixu. Tlačítko **Celá obrazovka** zvětší mapu a barogram společně.
 
-Mapa zobrazuje startovní a cílovou pásku a zóny otočných bodů podle zobrazené trati. Pásky mají modrou a červenou barvu. Fialový kruh značí válec a přerušované paprsky hranice sektoru. V barogramu je tlaková výška oranžovočervená a výška GNSS modrá přerušovaná. Kalibrovaná tlaková výška má fialovou čáru.
+Mapa zobrazuje startovní a cílovou pásku, trať z deklarace a zóny otočných bodů. Když se hodnocená trať liší od deklarace, uvidíte obě. Pásky mají modrou a červenou barvu. Cylindr i sektor mají plnou fialovou hranici a sektor je bez výplně. V barogramu je tlaková výška oranžovočervená a výška GNSS modrá přerušovaná. Kalibrovaná tlaková výška má fialovou čáru.
 
-**Mapový podklad** a **Terén** můžete vypnout samostatně. Při zapnutí se stahují dlaždice pro zobrazenou oblast a terénní dlaždice pod letovou stopou. IGC zůstává v prohlížeči. Bez připojení můžete dál pracovat s letovou stopou a barogramem. Zelená čára ukazuje přibližnou výšku terénu z digitálního modelu. Pod barogramem je hodnota pro právě vybraný zaznamenaný fix. [Mapový podklad OpenStreetMap](https://www.openstreetmap.org/copyright) · [Terénní model Mapzen](https://registry.opendata.aws/terrain-tiles/) · [Zdroje terénního modelu](https://github.com/tilezen/joerd/blob/master/docs/attribution.md)
+Barogram přibližujete na časové ose kolečkem nebo tlačítky **+** a **−**. Přiblížený pohled posunete tažením pozadí. Fix vyberete kliknutím nebo tažením jeho svislé značky. Po kliknutí do barogramu se klávesami **←** a **→** přesunete o jeden fix. Najetím na světlou svislou čáru zobrazíte celý název události.
+
+U barogramu a v kartě **Vybraný bod** uvidíte čas, výšku ve zvoleném režimu, rychlost vůči zemi a vário z posledního intervalu mezi fixy. Průměrné vário ukazuje změnu tlakové nebo kalibrované výšky za posledních 60 sekund. Pokud záznam neposkytuje potřebné údaje, odpovídající hodnota zůstane prázdná.
+
+**Mapový podklad** a **Terén** můžete vypnout samostatně. Při zapnutí se stahují dlaždice pro zobrazenou oblast a terénní dlaždice pod letovou stopou. IGC zůstává v prohlížeči. Bez připojení můžete dál pracovat s letovou stopou a barogramem. Horní hranice zelené plochy ukazuje přibližnou výšku terénu z digitálního modelu. Pod barogramem je hodnota pro právě vybraný zaznamenaný fix. [Mapový podklad OpenStreetMap](https://www.openstreetmap.org/copyright) · [Terénní model Mapzen](https://registry.opendata.aws/terrain-tiles/) · [Zdroje terénního modelu](https://github.com/tilezen/joerd/blob/master/docs/attribution.md)
 
 ### Výškový režim a pravidla
 
 Nové hodnocení používá původní tlakové výšky. Chcete-li počítat s kalibrovanými výškami, vyberte potvrzenou kalibraci pro daný logger a zapněte **Použít kalibrační korekci výšek**. Použitelnost kalibrace uvidíte v dokladech každého nároku. Pro stříbro a zlato je v **Přehledu výkonů** samostatná volba výšek GNSS ze schváleného polohového zapisovače bez použitelné barometrické výšky.
 
-Výpočet automaticky použije vydání pravidel podporovaná verzí aplikace. Jejich označení vidíte v souhrnu **Použitá pravidla**. Přesná vydání jsou v části **Zdroj a důkazy → Dokumenty a věcné kontroly** a v uloženém hodnocení. [Podklady pro pravidla](RULES_SOURCES.md)
+Výpočet automaticky použije vydání pravidel podporovaná verzí aplikace. Zkrácené názvy dokumentů a data jejich účinnosti nebo vydání vidíte v souhrnu **Použitá pravidla**. Přesná vydání jsou v části **Zdroj a důkazy → Dokumenty a věcné kontroly** a v uloženém hodnocení. [Podklady pro pravidla](RULES_SOURCES.md)
 
-### Vypnutí, konec úseku a rozjezd
+### Události
 
-1. V části **Vypnutí a úsek** klikněte na čas návrhu vypnutí a prohlédněte si jeho okolí na mapě a barogramu. Správný návrh vyberte tlačítkem **Potvrdit**. Při ruční volbě označte fix na barogramu a v části **Vybraný bod** stiskněte **Nastavit vypnutí**.
-2. Na barogramu vyberte poslední fix bezmotorového úseku a použijte **Konec úseku zde**. Skutečné přistání označte tlačítkem **Přistání zde**. Při zadání obou bodů končí přehled výkonů u dřívějšího z nich. Bez obou voleb pracovní výpočet pokračuje k poslednímu časovanému fixu.
-3. Pro stříbrnou vzdálenost vyberte na barogramu skutečný začátek rozjezdu. V **Přehledu výkonů** klikněte na **Začátek rozjezdu ve vybraném fixu**. Pro tento nárok se posuzuje vzdálenost od rozjezdu i od vypnutí.
+V kartě **Události** klikněte na název události. Mapa a barogram přiblíží její vybraný fix nebo doporučený návrh. Rozbalte **Návrhy** a volbu použijte tlačítkem **Potvrdit**. Pro ruční volbu vyberte fix v barogramu a použijte tlačítko v kartě **Vybraný bod**.
 
-Šipkami pod barogramem přejdete na sousední fix. **Vybraný bod** ukazuje čas, výšky a původní řádek IGC. U interpolovaného průletu ukazuje oba krajní řádky. Ruční body, jako je vypnutí nebo přistání, vybírejte ze zaznamenaných fixů.
+- **Začátek rozjezdu** je společný pro stříbrnou vzdálenost a pole **Vzlet** v Excelu.
+- **Vypnutí** označuje začátek bezmotorového úseku.
+- **Konec úseku** a **Přistání** lze určit samostatně. Při zadání obou bodů končí přehled výkonů u dřívějšího z nich. Bez obou voleb pracovní výpočet pokračuje k poslednímu časovanému fixu.
+
+Návrhy rozjezdu a přistání vycházejí z průběhu rychlosti vůči zemi. Návrh konce úseku je potřeba ověřit v záznamu, zejména při možném spuštění pohonu. **Vybraný bod** ukazuje i původní řádek IGC. U interpolovaného průletu ukazuje oba krajní řádky.
 
 ### Přehled výkonů a důkazy
 
@@ -61,11 +67,13 @@ U potvrzené revize otevře **Zobrazit křivku** graf korekce podle indikované 
 Excel používá **Diamant na vzdálenost / 3TP se dvěma otočnými body a dvěma páskami** z panelu **Hodnocená trať**. Přehled všech nároků je součástí JSON hodnocení.
 
 1. V panelu **Hodnocená trať** zkontrolujte pořadí otočných bodů, startovní a cílový průlet.
-2. Označte zaznamenané fixy skutečného vzletu a přistání. Použijte **Vzlet pro Excel** a **Přistání zde** u vybraného bodu nebo vyplňte jejich indexy v panelu **Export do Excelu**.
+2. Potvrďte začátek rozjezdu a přistání v kartě **Události** nebo je zvolte u vybraného fixu. Pokud indexy zadáte v panelu **Export do Excelu**, potvrďte je tlačítkem **Použít indexy**. Pole **Vzlet** přebírá začátek rozjezdu.
 3. V části **Údaje pro formulář** vyplňte dostupné údaje a zvolte **Stáhnout XLSX**. Aplikace vytvoří kopii přibalené šablony v4-3 v aktuálním výškovém režimu.
 4. Po stažení sešitu použijte **Uložit hodnocení**, aby JSON obsahoval i záznam exportu. Postup kontroly přepočtu a tisku je v [návodu k exportu](M5.md#kontrola-v-microsoft-excelu).
 
 Při zamítnutí exportu zkontrolujte vstupy a omezení šablony podle hlášení. Výpočet i uložení hodnocení zůstávají dostupné.
+
+Pokud starší hodnocení obsahuje jen samostatný fix pro **Vzlet**, najdete jeho index v poznámce k exportu. Před vytvořením nového sešitu zvolte začátek rozjezdu.
 
 ## Uložení a obnovení práce
 
@@ -75,4 +83,4 @@ Chcete-li se k letu vrátit, načtěte stejný původní IGC a pak vyberte JSON 
 
 ## První průchod na ukázkovém letu
 
-Načtěte `references/flight/559vfap1.igc` a použijte referenční časy v UTC. Vzlet je v **08:55:59**, vypnutí v **08:59:18** a přistání v **15:23:13**. Pro ukázkový export použijte přistání také jako konec úseku. S kalibrací můžete průchod zopakovat po ověření přepisu `references/flight/calibration-FAP-2023.pdf`. Podrobnosti a referenční hodnoty sešitu jsou v [kontrole ukázkového exportu](M5.md#kontrola-v-microsoft-excelu).
+Načtěte `references/flight/559vfap1.igc` a pro kontrolu exportu použijte referenční časy v UTC. Pro pole **Vzlet** zvolte **08:55:59**, pro vypnutí **08:59:18** a pro přistání **15:23:13**. Použijte přistání také jako konec úseku. S kalibrací můžete průchod zopakovat po ověření přepisu `references/flight/calibration-FAP-2023.pdf`. Podrobnosti a referenční hodnoty sešitu jsou v [kontrole ukázkového exportu](M5.md#kontrola-v-microsoft-excelu).

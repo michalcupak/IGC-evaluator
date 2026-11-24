@@ -62,7 +62,8 @@ export const diamondProfile = {
 export interface EvaluationRuleSet {
   readonly policy: "implemented_editions" | "latest_at_evaluation";
   readonly profileId: string;
-  readonly documents: readonly { readonly id: string; readonly edition: string; readonly sha256: string }[];
+  readonly documents: readonly { readonly id: string; readonly edition: string; readonly sha256: string;
+    readonly effectiveFrom?: string | null; readonly documentDate?: string | null }[];
 }
 
 export function implementedRuleSet() {

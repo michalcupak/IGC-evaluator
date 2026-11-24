@@ -8,7 +8,9 @@ import { ConfirmedCalibration } from "../dist/calibration.js";
 import { lineCrossings, observeTurnpoint, describeTurnpoint, turnProof } from "../dist/course-zones.js";
 import { evaluateDiamondFlight } from "../dist/evaluation.js";
 import { readEvaluationArchive } from "../dist/evaluation-archive.js";
+import { withEvent } from "../dist/evaluation-events.js";
 import { runEvaluationCommand } from "../dist/evaluate-cli.js";
+import { fixMetrics } from "../dist/fix-metrics.js";
 import { gapSummary, positionGapTimes } from "../dist/flight-analysis.js";
 import { coveredDuplicatePositionEnds, interpolatedEvidence, isPositionFix } from "../dist/flight-evidence.js";
 import { importIgc } from "../dist/igc.js";
@@ -146,6 +148,73 @@ const declaration = (points) => [
 ];
 const openRoute = declaration([[49, 16, "START"], [49, 16.02, "PRVNI"], [49.02, 16.02, "DRUHY"], [49.02, 16, "CIL"]]);
 const clockAt = (seconds) => new Date(Date.UTC(2025, 4, 9, 8, 0, seconds)).toISOString().slice(11, 19).replaceAll(":", "");
+
+test("návrhy rozjezdu, přistání a konce se použijí až po potvrzení", async () => {
+  const flight = await synthetic(Array.from({ length: 81 }, (_, t) =>
+    igcFix(clockAt(t), 49, 16 + Math.max(0, Math.min(48, t - 12)) * 0.0005, 400 + t)));
+  const initial = evaluateDiamondFlight(flight, input());
+  const indices = (kind) => initial.eventProposals[kind].map(({ evidence }) => evidence.fixIndex);
+  assert.deepEqual(indices("rollStart"), [12]);
+  assert.deepEqual(indices("landing"), [60]);
+  assert.deepEqual(indices("end"), [60, 80]);
+  assert.equal(initial.performances.rollStart, null);
+  assert.equal(initial.performances.landing, null);
+  assert.equal(initial.end, null);
+
+  const selections = withEvent(withEvent(withEvent(initial.selections, "rollStart", 12, "confirmed"),
+    "landing", 60, "confirmed"), "end", 60, "confirmed");
+  const updated = evaluateDiamondFlight(flight, input({ previous: initial, selections }));
+  assert.equal(updated.performances.rollStart.fixIndex, 12);
+  assert.equal(updated.performances.landing.fixIndex, 60);
+  assert.equal(updated.end.status, "confirmed");
+  assert.deepEqual(readEvaluationArchive(JSON.stringify(updated), flight.sha256).selections.confirmedEvents,
+    { rollStart: 12, landing: 60, end: 60 });
+  const outsideProposal = withEvent(initial.selections, "rollStart", 13, "confirmed");
+  assert.throws(() => evaluateDiamondFlight(flight, input({ selections: outsideProposal })), /z návrhů události/);
+  const movedRelease = evaluateDiamondFlight(flight, input({
+    previous: updated, selections: withEvent(updated.selections, "release", 10),
+  }));
+  assert.equal(movedRelease.performances.rollStart.fixIndex, 12);
+  assert.equal(movedRelease.selections.confirmedEvents.rollStart, undefined);
+  const wrong = { ...updated, selections: { ...updated.selections, confirmedEvents: { rollStart: 60 } } };
+  assert.throws(() => readEvaluationArchive(JSON.stringify(wrong), flight.sha256), /potvrzení uložené události/);
+  assert.equal(withEvent(selections, "rollStart", 13).confirmedEvents.rollStart, undefined);
+});
+
+test("údaje fixu používají uplynulý čas, zvolenou výšku a souvislé okno 60 sekund", async () => {
+  const times = Array.from({ length: 21 }, (_, i) => i * 4);
+  const flight = await synthetic(times.map((t) => igcFix(clockAt(t), 49, 16 + t * 0.0001, 400 + t * 2)));
+  const recorded = flight.fixes[18];
+  const height = (fix) => fix.pressureM / 2 + 100;
+  const metrics = fixMetrics(flight.fixes, recorded, height);
+  assert.ok(metrics.groundSpeedKmh > 25 && metrics.groundSpeedKmh < 28);
+  assert.equal(metrics.varioMps, 1);
+  assert.equal(metrics.vario60Mps, 1);
+  assert.equal(fixMetrics(flight.fixes, flight.fixes[10], height).vario60Mps, null);
+  const partial = fixMetrics(flight.fixes, recorded, (fix) => fix.index === 3 ? null : fix.pressureM);
+  assert.equal(partial.varioMps, 2);
+  assert.equal(partial.vario60Mps, null);
+});
+
+test("rozpor ve stejné sekundě zadrží jen dotčenou veličinu v barogramu", async () => {
+  const makeFixes = () => Array.from({ length: 74 }, (_, t) => igcFix(clockAt(t), 49, 16 + t * 0.0001, 400 + t));
+  const withDifferentPosition = makeFixes();
+  withDifferentPosition.splice(71, 0, igcFix(clockAt(70), 49, 16.012, 470));
+  const positionConflict = await synthetic(withDifferentPosition);
+  for (const index of [70, 71, 72]) {
+    assert.deepEqual(fixMetrics(positionConflict.fixes, positionConflict.fixes[index], (fix) => fix.pressureM),
+      { groundSpeedKmh: null, varioMps: 1, vario60Mps: 1 });
+  }
+  const withDifferentPressure = makeFixes();
+  withDifferentPressure.splice(71, 0, igcFix(clockAt(70), 49, 16.007, 483));
+  const pressureConflict = await synthetic(withDifferentPressure);
+  for (const index of [70, 71, 72]) {
+    const metrics = fixMetrics(pressureConflict.fixes, pressureConflict.fixes[index], (fix) => fix.pressureM);
+    assert.ok(metrics.groundSpeedKmh > 25);
+    assert.equal(metrics.varioMps, null);
+    assert.equal(metrics.vario60Mps, null);
+  }
+});
 
 test("po dřívějším vstupu do válce lze pro stejný OB použít pozdější sektor", async () => {
   const coords = [

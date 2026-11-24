@@ -1,4 +1,4 @@
-import { expect, test } from "./fixtures.js";
+import { eventRow, expect, openEventProposals, test } from "./fixtures.js";
 import { readFile } from "node:fs/promises";
 
 test("přehled výkonů propojuje fixy s barogramem a obnovuje volby z JSON", async ({ page }) => {
@@ -6,7 +6,8 @@ test("přehled výkonů propojuje fixy s barogramem a obnovuje volby z JSON", as
   const chooser = page.waitForEvent("filechooser");
   await page.getByRole("button", { name: "Vybrat IGC", exact: true }).click();
   await (await chooser).setFiles("references/flight/559vfap1.igc");
-  await expect(page.getByText("SC3-2025 · SC3B-AL15 · SC3C-2024a", { exact: true })).toBeVisible();
+  const rules = page.locator(".used-rules");
+  await expect(rules).toContainText(/Section 3.*1\. 10\. 2025.*Annex B.*31\. 3\. 2025.*Annex C.*14\. 10\. 2024/);
   await expect(page.getByText("Ověřit místní sadu pravidel", { exact: true })).toHaveCount(0);
   await page.getByText("Dokumenty a věcné kontroly", { exact: true }).click();
   await expect(page.getByText("SC3B-AL15 · Edition 3, amendments 1–15", { exact: true })).toBeVisible();
@@ -14,11 +15,20 @@ test("přehled výkonů propojuje fixy s barogramem a obnovuje volby z JSON", as
   const silver = panel.getByRole("row").filter({ hasText: "Stříbrná vzdálenost" });
   const height = panel.getByRole("row").filter({ hasText: "Stříbrné převýšení" });
   await expect(silver).toContainText("Nerozhodnuto");
-  await panel.getByRole("button", { name: "Začátek rozjezdu ve vybraném fixu" }).click();
-  await expect(panel.getByText(/Začátek rozjezdu · fix #/)).toBeVisible();
+  await page.getByRole("button", { name: "Začátek rozjezdu zde", exact: true }).click();
+  await expect(eventRow(page, "Začátek rozjezdu")).toContainText("Ruční volba");
+  await expect(page.getByLabel("Index fixu · Vzlet")).toHaveValue("0");
+  await openEventProposals(page, "Vypnutí");
   const logger = page.locator(".candidate").filter({ hasText: "Začátek bezmotorového letu z loggeru" });
   await logger.getByRole("button", { name: "Potvrdit", exact: true }).click();
   await expect(height).toContainText("Číselný limit dosažen ve výpočtu.");
+  await logger.getByRole("button", { name: /08:59:02/ }).click();
+  const releaseIndex = await page.getByRole("slider", { name: "Posun po fixech" }).inputValue();
+  const rollInput = page.getByLabel("Index fixu · Vzlet");
+  await rollInput.fill(releaseIndex);
+  await page.getByRole("button", { name: "Použít indexy" }).click();
+  await expect(page.getByRole("alert")).toContainText("Začátek rozjezdu musí předcházet vypnutí.");
+  await expect(rollInput).toHaveValue("0");
   await height.getByText("Stříbrné převýšení", { exact: true }).click();
   await height.getByRole("button", { name: /Dolní bod převýšení/ }).click();
   await expect(page.locator(".profile-panel")).toContainText("Přiblížený úsek");
@@ -38,9 +48,11 @@ test("přehled výkonů propojuje fixy s barogramem a obnovuje volby z JSON", as
   await page.getByRole("button", { name: "Otevřít hodnocení", exact: true }).click();
   await (await reopening).setFiles({ name: saved.suggestedFilename(), mimeType: "application/json", buffer });
   await expect(page.getByText(/Uložená revize 3 z/)).toBeVisible();
-  await expect(panel.getByText("Začátek rozjezdu · fix #0")).toBeVisible();
+  await expect(eventRow(page, "Začátek rozjezdu")).toContainText("Ruční volba");
+  await expect(page.getByLabel("Index fixu · Vzlet")).toHaveValue("0");
   await expect(page.locator("#excel-export")).toContainText("Diamantu na vzdálenost se dvěma OB");
   await page.getByLabel("Index fixu · Přistání").fill("1000");
+  await page.getByRole("button", { name: "Použít indexy" }).click();
   await expect(page.locator(".event-table")).toContainText("Přistání");
   const revisedDownload = page.waitForEvent("download");
   await page.getByRole("button", { name: "Uložit hodnocení", exact: true }).click();
@@ -79,11 +91,14 @@ test("časovaný tlakový fix lze vybrat jako konec úseku", async ({ page }) =>
   const track = ["ALXVFAP", "HFDTE090525", "HFFTYFRTYPE:LXNAV,LX9050PF",
     "B0800004900000N01600000EA0040000800",
     "B0800304900000N01600000EV00410     ",
-    "B0801004900000N01600000EV00420     "];
+    "B0801004900000N01600000EV00420     ",
+    "B0801304900000N01600000EA0043000800"];
   await (await chooser).setFiles({ name: "tlakovy-konec.igc", mimeType: "application/octet-stream", buffer: Buffer.from(track.join("\r\n")) });
   await page.getByRole("button", { name: "Nastavit vypnutí", exact: true }).click();
   await expect(page.locator(".event-table")).toContainText("Vypnutí");
-  await page.getByRole("slider", { name: "Posun po fixech" }).press("End");
+  const slider = page.getByRole("slider", { name: "Posun po fixech" });
+  await slider.press("End");
+  await slider.press("ArrowLeft");
   await expect(page.locator(".fix-heading")).toContainText("08:01:00");
   await expect(page.getByRole("button", { name: "Přistání zde", exact: true })).toBeDisabled();
   await page.getByRole("button", { name: "Konec úseku zde", exact: true }).click();
@@ -91,4 +106,15 @@ test("časovaný tlakový fix lze vybrat jako konec úseku", async ({ page }) =>
   await expect(end).toContainText("08:01:00");
   await expect(page.getByRole("row").filter({ hasText: "Stříbrná vytrvalost" })
     .getByRole("cell", { name: "0:01:00", exact: true })).toBeVisible();
+
+  const landingInput = page.getByLabel("Index fixu · Přistání");
+  const apply = page.getByRole("button", { name: "Použít indexy" });
+  await landingInput.fill("3");
+  await apply.click();
+  await expect(eventRow(page, "Přistání")).toContainText("08:01:30");
+  await landingInput.fill("2");
+  await apply.click();
+  await expect(page.getByRole("alert")).toContainText("Přistání vyžaduje časovaný fix s platnou polohou.");
+  await expect(landingInput).toHaveValue("3");
+  await expect(eventRow(page, "Přistání")).toContainText("08:01:30");
 });

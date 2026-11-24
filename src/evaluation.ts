@@ -1,4 +1,5 @@
 import { searchDiamondCourse, type CourseSelection } from "./diamond-course.js";
+import { evaluateEventConfirmations, groundEventProposals, type EventConfirmations } from "./evaluation-events.js";
 import { flightStatistics, positionGapTimes, releaseProposals, requirePosition, requireTimedFix, type DistanceOrigin } from "./flight-analysis.js";
 import { fixReference, isPositionFix, isTimedFix, recordedEvidence, type interpolatedEvidence } from "./flight-evidence.js";
 import type { ImportedIgc } from "./igc.js";
@@ -6,7 +7,7 @@ import { diamondDistance, diamondProfile, implementedRuleSet, type EvaluationRul
 import { pressureHeights, type HeightSelection, type HeightSettings } from "./pressure.js";
 import { evaluatePerformances, type PerformanceSelections } from "./performances.js";
 
-export const evaluationCoreVersion = "m6-11";
+export const evaluationCoreVersion = "m6-12";
 
 export interface ReleaseSelection {
   readonly fixIndex: number;
@@ -21,6 +22,7 @@ export interface EvaluationSelections {
   readonly distanceOrigin: DistanceOrigin | null;
   readonly course: CourseSelection;
   readonly performances?: PerformanceSelections;
+  readonly confirmedEvents?: EventConfirmations;
 }
 
 interface HistoryEntry {
@@ -44,12 +46,13 @@ export interface PreviousEvaluation {
 type CalculatedEvaluation = ReturnType<typeof evaluateDiamondFlight>;
 type DiamondClaim = CalculatedEvaluation["claims"][number];
 
-export type EvaluationSnapshot = Omit<CalculatedEvaluation, "claims" | "rules" | "performances"> & {
+export type EvaluationSnapshot = Omit<CalculatedEvaluation, "claims" | "rules" | "performances" | "eventProposals"> & {
   readonly claims: readonly (Omit<DiamondClaim, "calculationStatus"> & {
     readonly calculationStatus: DiamondClaim["calculationStatus"] | "local_rules_only";
   })[];
   readonly rules: EvaluationRuleSet;
   readonly performances?: ReturnType<typeof evaluatePerformances>;
+  readonly eventProposals?: ReturnType<typeof groundEventProposals>;
 };
 
 interface EvaluationInput {
@@ -62,7 +65,7 @@ interface EvaluationInput {
 }
 
 export function evaluateDiamondFlight(flight: ImportedIgc, input: EvaluationInput) {
-  const { selections, previous, evaluationAsOf } = input;
+  const { selections: requested, previous, evaluationAsOf } = input;
   if (previous && (previous.igc.sha256 !== flight.sha256 || previous.id !== input.id)) {
     throw new Error("Předchozí hodnocení patří jinému letu nebo jinému ID hodnocení.");
   }
@@ -72,12 +75,16 @@ export function evaluateDiamondFlight(flight: ImportedIgc, input: EvaluationInpu
   const revision = (previous?.revision ?? 0) + 1;
   const heights = pressureHeights(flight.recorder, input.heightSelection);
   const positions = flight.fixes.filter(isPositionFix);
-  const release = selections.release ? requirePosition(flight, selections.release.fixIndex, "Vypnutí") : null;
-  const end = selections.endFixIndex === null ? null : requireTimedFix(flight, selections.endFixIndex, "Konec úseku");
+  const release = requested.release ? requirePosition(flight, requested.release.fixIndex, "Vypnutí") : null;
+  const end = requested.endFixIndex === null ? null : requireTimedFix(flight, requested.endFixIndex, "Konec úseku");
+  const landingIndex = requested.performances?.landingFixIndex;
+  const landing = landingIndex == null ? null : requirePosition(flight, landingIndex, "Přistání");
   if (release && end && end.time.elapsedSeconds <= release.time.elapsedSeconds) {
     throw new Error("Konec úseku musí následovat po vypnutí.");
   }
 
+  const eventProposals = groundEventProposals(flight.fixes, positions, heights, release, landing);
+  const selections = evaluateEventConfirmations(requested, previous?.selections.confirmedEvents, eventProposals);
   const proposals = releaseProposals(flight, positions, heights);
   if (selections.release?.status === "confirmed" &&
       ![...proposals.logger, ...proposals.manoeuvres].some(({ evidence }) => evidence?.fixIndex === release?.index)) {
@@ -125,7 +132,7 @@ export function evaluateDiamondFlight(flight: ImportedIgc, input: EvaluationInpu
     igc: { sha256: flight.sha256, flightDate: flight.flightDate, recorder: flight.recorder },
     ...heights.settings,
     selections,
-    history: selectionHistory(input, heights.settings, revision),
+    history: selectionHistory({ ...input, selections }, heights.settings, revision),
     rules: implementedRuleSet(),
     originalDeclaration: flight.originalDeclaration,
     release: {
@@ -134,7 +141,9 @@ export function evaluateDiamondFlight(flight: ImportedIgc, input: EvaluationInpu
       },
       proposals,
     },
-    end: end ? { status: "manual_override", evidence: recordedEvidence(end, heights) } : null,
+    end: end ? { status: selections.confirmedEvents?.end === end.index ? "confirmed" : "manual_override",
+      evidence: recordedEvidence(end, heights) } : null,
+    eventProposals,
     statistics,
     performances: evaluatePerformances(flight, positions, release, end, heights, selections.performances,
       input.heightSelection?.heightCorrectionMode === "pressure_calibrated" ? input.heightSelection.calibration : null,
@@ -195,7 +204,8 @@ function selectionHistory(input: EvaluationInput, height: HeightSettings, revisi
   const before = { ...previous.selections, heightCorrectionMode: previous.heightCorrectionMode,
     appliedCalibrationRef: previous.appliedCalibrationRef };
   const after = { ...input.selections, ...height };
-  const changes = (Object.keys(after) as (keyof typeof after)[]).flatMap((field) =>
+  const fields = new Set([...Object.keys(before), ...Object.keys(after)] as (keyof typeof after)[]);
+  const changes = [...fields].flatMap((field) =>
     JSON.stringify(before[field]) === JSON.stringify(after[field])
       ? [] : [{ field, before: before[field] ?? null, after: after[field] ?? null }]);
   return changes.length === 0 ? previous.history

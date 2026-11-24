@@ -78,13 +78,13 @@ Testy prohlížeče používají sestavení z `npm run build`. `npm test` ověř
 
 ## Export hodnocení do Excelu v M5
 
-Po vyhodnocení letu zvolte **Export do Excelu**. Z barogramu nebo podle indexu vyberte zaznamenané fixy vzletu a přistání a podle potřeby doplňte údaje pro formulář. **Stáhnout XLSX** vytvoří kopii v4-3 pro aktuální výškový režim. **Uložit hodnocení** uloží také vstupy a historii exportů včetně otisků a verzí.
+Po vyhodnocení letu zvolte **Export do Excelu**. Pole **Vzlet** přebírá začátek rozjezdu z karty **Události**. Stejně zvolte přistání a podle potřeby doplňte údaje pro formulář. **Stáhnout XLSX** vytvoří kopii v4-3 pro aktuální výškový režim. **Uložit hodnocení** uloží také vstupy a historii exportů včetně otisků a verzí.
 
 Mapování, podmínky přenosu a postup kontroly po úplném přepočtu v Microsoft Excelu jsou v `docs/M5.md`.
 
 ## Přehled výkonů v M6
 
-V části **Vypnutí a úsek** potvrďte vypnutí nebo je označte na barogramu. Vyberte také přistání nebo konec bezmotorového úseku. Konec úseku lze zvolit i v časovaném tlakovém fixu bez platné polohy. Pokud zadáte oba body, přehled skončí u dřívějšího z nich. Pro stříbrnou vzdálenost označte fix na začátku rozjezdu tlačítkem v části **Přehled výkonů**.
+V části **Události** ověřte a potvrďte návrhy začátku rozjezdu, vypnutí, konce bezmotorového úseku a přistání. Ruční volby jsou pod kartou **Vybraný bod**. Konec úseku lze zvolit i v časovaném tlakovém fixu bez platné polohy. Pokud zadáte konec úseku i přistání, přehled skončí u dřívějšího z nich.
 
 Rozbalením nároku zobrazíte jeho varianty, výpočet a stav dokladů. Kliknutí na bod přiblíží mapu a barogram k příslušnému fixu nebo interpolovanému průletu. Rozsah hledání uvádí, které varianty byly zkoumány. Excel dál používá variantu se dvěma OB a dvěma páskami z panelu **Hodnocená trať**.
 

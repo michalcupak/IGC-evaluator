@@ -13,7 +13,7 @@ import { clamp, fitMap, mercator, moveCamera, pixelsPerMetre, screenPoint, visib
 import { dot, drawSeries, segment, useCanvasDrawing, useCanvasSize, type Point } from "./plot-canvas.js";
 
 const colors = {
-  track: "#056853", route: "#7c3d86", start: "#1c59a2", finish: "#a6282e", label: "#182c34",
+  track: "#056853", route: "#7c3d86", assessed: "#885c24", start: "#1c59a2", finish: "#a6282e", label: "#182c34",
 };
 const scaleSteps = [2_000_000, 1_000_000, 500_000, 200_000, 100_000, 50_000, 20_000,
   10_000, 5000, 2000, 1000, 500, 200, 100, 50, 20, 10, 5];
@@ -36,6 +36,7 @@ export function FlightMap({ flight, result, range, focus, variant, basemap, onli
   const size = useCanvasSize(ref);
   const claim = result.claims[0];
   const declared = flight.originalDeclaration?.route ?? emptyRoute;
+  const declarationLine = useMemo(() => declared.map(({ coordinates }) => mercator(coordinates)), [declared]);
   const assessed = claim && "route" in claim.course ? claim.course.route : undefined;
   const route = useMemo(() => variant === undefined ? assessed ?? declared
     : variant?.waypoints.map((coordinates, index, waypoints) => ({
@@ -62,12 +63,14 @@ export function FlightMap({ flight, result, range, focus, variant, basemap, onli
       })),
     };
   }, [route, variant?.startKind, variant?.finishKind]);
+  const showAssessed = shapes.line.length > 1 && (shapes.line.length !== declarationLine.length ||
+    shapes.line.some(([x, y], index) => x !== declarationLine[index]![0] || y !== declarationLine[index]![1]));
 
   const allPoints = useMemo(() => flight.fixes.filter(isPositionFix).map((fix) => ({ fix, world: mercator(fix.coordinates) })), [flight.fixes]);
-  const inView = useMemo(() => range ? allPoints.filter(({ fix }) =>
+  const nearby = useMemo(() => range ? allPoints.filter(({ fix }) =>
     fix.time.elapsedSeconds >= range[0] && fix.time.elapsedSeconds <= range[1]) : allPoints, [allPoints, range]);
-  const fitted = useMemo(() => fitMap(inView.map((point) => point.world), range && inView.length ? [] : shapes.line, size),
-    [inView, range, shapes, size]);
+  const fitted = useMemo(() => fitMap(nearby.map((point) => point.world),
+    range && nearby.length ? [] : [...declarationLine, ...shapes.line], size), [nearby, range, declarationLine, shapes, size]);
   const routeKey = useMemo(() => JSON.stringify([shapes.line, variant?.startKind, variant?.finishKind]), [shapes, variant]);
   const [custom, setCustom] = useState<{ range: WindowRange | null; routeKey: string; camera: MapCamera }>();
   const camera = custom?.range === range && custom.routeKey === routeKey ? custom.camera : fitted;
@@ -106,7 +109,7 @@ export function FlightMap({ flight, result, range, focus, variant, basemap, onli
   function select(target: Point) {
     let closest: IgcFix | undefined;
     let best = 26 ** 2;
-    for (const { fix, world } of inView) {
+    for (const { fix, world } of allPoints) {
       const [x, y] = screenPoint(world, camera, size);
       const distance = (x - target[0]) ** 2 + (y - target[1]) ** 2;
       if (distance < best) { best = distance; closest = fix; }
@@ -134,8 +137,8 @@ export function FlightMap({ flight, result, range, focus, variant, basemap, onli
     event.preventDefault();
   }
 
-  const track = useMemo(() => ({ fixes: inView.map((point) => point.fix),
-    points: new Map(inView.map(({ fix, world }) => [fix.index, world])) }), [inView]);
+  const track = useMemo(() => ({ fixes: allPoints.map((point) => point.fix),
+    points: new Map(allPoints.map(({ fix, world }) => [fix.index, world])) }), [allPoints]);
   useCanvasDrawing(ref, size, (ctx, w, h) => {
     const at = (point: Point) => screenPoint(point, camera, size);
     const wrapJump = worldSize(camera.zoom) / 2;
@@ -146,8 +149,14 @@ export function FlightMap({ flight, result, range, focus, variant, basemap, onli
     const scaleWidth = scaleM * ppm;
     ctx.font = "12px ui-monospace, monospace";
 
+    if (showAssessed) {
+      path(ctx, shapes.line.map(at), wrapJump);
+      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = colors.assessed;
+      ctx.stroke();
+    }
     ctx.setLineDash([5, 6]);
-    path(ctx, shapes.line.map(at), wrapJump);
+    path(ctx, declarationLine.map(at), wrapJump);
     ctx.lineWidth = 1.5;
     ctx.strokeStyle = colors.route;
     ctx.stroke();
@@ -157,16 +166,14 @@ export function FlightMap({ flight, result, range, focus, variant, basemap, onli
       const origin = at(mercator(center));
       if (sector?.sectorAvailable) {
         const rayLengthM = Math.min(8_000_000, (Math.hypot(origin[0] - w / 2, origin[1] - h / 2) + Math.hypot(w, h)) * 1.3 / ppm);
-        ctx.setLineDash([4, 5]);
         for (const offset of [-diamondProfile.sectorAngleDeg / 2, diamondProfile.sectorAngleDeg / 2]) {
           const ray = Array.from({ length: 9 }, (_, step) => at(mercator(destinationWgs84(center,
             sector.forwardAzimuthDeg + offset, rayLengthM * step / 8))));
           path(ctx, ray, wrapJump);
-          ctx.lineWidth = 1.5;
+          ctx.lineWidth = 1.75;
           ctx.strokeStyle = colors.route;
           ctx.stroke();
         }
-        ctx.setLineDash([]);
       }
       path(ctx, circle.map(at), wrapJump);
       ctx.fillStyle = "#8754a620";
@@ -247,7 +254,7 @@ export function FlightMap({ flight, result, range, focus, variant, basemap, onli
         if (!started.moved) { started.moved = true; setDragging(true); }
         putCamera(moveCamera(started.camera, dx, dy));
       }} onPointerUp={finishDrag} onLostPointerCapture={() => { drag.current = null; setDragging(false); }} />
-    {!inView.length && <small className="map-empty">V tomto úseku chybí platná poloha.</small>}
+    {!allPoints.length && <small className="map-empty">V letu chybí platná poloha.</small>}
     <div className="map-controls" aria-label="Přiblížení mapy">
       <button type="button" className="button" aria-label="Přiblížit mapu" onClick={() => putCamera(zoomCamera(camera, 1))}>+</button>
       <button type="button" className="button" aria-label="Oddálit mapu" onClick={() => putCamera(zoomCamera(camera, -1))}>−</button>
@@ -256,9 +263,11 @@ export function FlightMap({ flight, result, range, focus, variant, basemap, onli
       © Přispěvatelé OpenStreetMap</a>}
   </div>
     <div className="plot-key map-key"><span className="raw">Letová stopa</span>
+      {declarationLine.length > 1 && <span className="declaration">Deklarace</span>}
+      {showAssessed && <span className="assessed-route">Hodnocená trať</span>}
       {shapes.tapes[0]?.length ? <span className="start">Startovní páska</span> : null}
       {shapes.tapes[1]?.length ? <span className="finish">Cílová páska</span> : null}
-      {shapes.turns.length ? <span className="cylinder">Válec</span> : null}
+      {shapes.turns.length ? <span className="cylinder">Cylindr</span> : null}
       {shapes.turns.some(({ sector }) => sector?.sectorAvailable) && <span className="sector">Sektor</span>}
     </div>
   </>;

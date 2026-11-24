@@ -59,11 +59,10 @@ function variantLabel(variant: Pick<DistanceVariant, "type" | "startKind" | "fin
     variant.finishKind === "fix" ? "cílový fix" : "cílová páska"].filter(Boolean).join(" · ");
 }
 
-export function PerformancePanel({ results, choices, busy, canChooseRoll, focusedFixIndex, onChange, onPoint, onVariant }: {
+export function PerformancePanel({ results, choices, busy, focusedFixIndex, onChange, onPoint, onVariant }: {
   results: Results | undefined;
   choices: PerformanceSelections | undefined;
   busy: boolean;
-  canChooseRoll: boolean;
   focusedFixIndex: number | null;
   onChange: (choices: PerformanceSelections) => void;
   onPoint: (point: PerformancePoint, variant: DistanceVariant | null) => void;
@@ -84,15 +83,6 @@ export function PerformancePanel({ results, choices, busy, canChooseRoll, focuse
   return <section className="panel detail-panel performance-panel" aria-labelledby="performances-title">
     <header className="panel-head"><h2 id="performances-title">Přehled výkonů</h2><small>Tento let · SC3</small></header>
     <div className="panel-body">
-      <div className="actions compact">
-        <button className="button small" disabled={busy || !canChooseRoll || focusedFixIndex === null}
-          onClick={() => onChange({ ...selected, rollStartFixIndex: focusedFixIndex })}>Začátek rozjezdu ve vybraném fixu</button>
-        {selected.rollStartFixIndex === null ? <small>Začátek rozjezdu neurčen</small> : <>
-          <span>Začátek rozjezdu · fix #{selected.rollStartFixIndex}</span>
-          <button className="button small" disabled={busy}
-            onClick={() => onChange({ ...selected, rollStartFixIndex: null })}>Zrušit začátek rozjezdu</button>
-        </>}
-      </div>
       <p><label><input type="checkbox" disabled={busy} checked={selected.gnssPositionRecorder}
         onChange={(event) => onChange({ ...selected, gnssPositionRecorder: event.currentTarget.checked })} />
         Použít pro stříbro a zlato výšky GNSS ze schváleného PR bez použitelné barometrické výšky</label></p>
@@ -184,7 +174,7 @@ export function PerformancePanel({ results, choices, busy, canChooseRoll, focuse
               <td className="numeric">{units(claim.actual, claim.unit)}</td>
               <td className="numeric">{units(claim.difference, claim.unit)}</td>
               <td className="numeric">{units(score ? score.zoneDeductionM + score.heightDeductionM : null, "distance")}</td>
-              <td>{states[claim.satisfaction]}</td>
+              <td><span className={"claim-badge " + claim.satisfaction}>{states[claim.satisfaction]}</span></td>
             </tr>;
           })}</tbody>
         </table>

@@ -1,4 +1,63 @@
-import { expect, test } from "./fixtures.js";
+import { eventRow, expect, openEventProposals, test } from "./fixtures.js";
+
+test("barogram přibližuje čas, posouvá výřez a umožňuje přenést návrh rozjezdu do hodnocení", async ({ page }) => {
+  await page.goto("/");
+  const chooser = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: "Vybrat IGC", exact: true }).click();
+  const fixes = Array.from({ length: 81 }, (_, second) => {
+    const time = "08" + String(Math.floor(second / 60)).padStart(2, "0") + String(second % 60).padStart(2, "0");
+    const longitude = String(Math.max(0, Math.min(48, second - 12)) * 30).padStart(5, "0");
+    return "B" + time + "4900000N016" + longitude + "EA" + String(400 + second).padStart(5, "0") + "00800";
+  });
+  const buffer = Buffer.from(["ALXVFAP", "HFDTE090525", ...fixes].join("\r\n"));
+  await (await chooser).setFiles({ name: "rozjezd.igc", mimeType: "application/octet-stream", buffer });
+  const roll = eventRow(page, "Začátek rozjezdu");
+  await expect(roll).toContainText("08:00:12");
+  await expect(roll).toContainText("412 m");
+  await expect(roll).toContainText("Návrh");
+  await expect(page.getByLabel("Index fixu · Vzlet")).toHaveValue("");
+  await openEventProposals(page, "Začátek rozjezdu");
+  await expect(roll.locator(".candidate.active")).toContainText("Doporučený návrh");
+  await roll.getByRole("button", { name: "Potvrdit", exact: true }).click();
+  await expect(roll).toContainText("Potvrzeno");
+  await expect(page.getByLabel("Index fixu · Vzlet")).toHaveValue("12");
+
+  const panel = page.locator(".profile-panel");
+  const chart = panel.getByRole("img", { name: /^Barogram/ });
+  const slider = page.getByRole("slider", { name: "Posun po fixech" });
+  await chart.scrollIntoViewIfNeeded();
+  await expect(panel).toContainText("Celý záznam");
+  await panel.getByRole("button", { name: "Přiblížit barogram" }).click();
+  await expect(panel).toContainText("Přiblížený úsek");
+  await panel.getByRole("button", { name: "Oddálit barogram" }).click();
+  await expect(panel).toContainText("Celý záznam");
+  const bounds = (await chart.boundingBox())!;
+  const y = bounds.y + bounds.height / 2;
+  const plotX = (fraction: number) => bounds.x + 48 + (bounds.width - 68) * fraction;
+  await page.mouse.move(plotX(12 / 80), y);
+  await expect(panel.getByRole("tooltip")).toContainText("Začátek rozjezdu · 08:00:12 UTC");
+  await page.mouse.click(plotX(.5), y);
+  await expect(slider).toHaveValue("40");
+  await page.keyboard.press("ArrowRight");
+  await expect(slider).toHaveValue("41");
+  await page.mouse.move(plotX(41 / 80), y);
+  await page.mouse.down();
+  await page.mouse.move(plotX(.75), y, { steps: 4 });
+  await page.mouse.up();
+  await expect(slider).toHaveValue("60");
+  await expect(panel).toContainText("460 m");
+  await expect(page.locator(".fix-values")).toContainText("Vário 60 s");
+
+  await page.mouse.move(plotX(.5), y);
+  await page.mouse.wheel(0, -150);
+  await expect(panel).toContainText("Přiblížený úsek");
+  await page.mouse.down();
+  await page.mouse.move(plotX(.3), y, { steps: 4 });
+  await page.mouse.up();
+  await expect(slider).toHaveValue("60");
+  await page.mouse.click(plotX(.5), y);
+  expect(Number(await slider.inputValue())).toBeGreaterThan(45);
+});
 
 test("mapa s barogramem podporuje dlaždice, ovládání a celou obrazovku", async ({ page, context }) => {
   await page.goto("/");
@@ -26,7 +85,7 @@ test("mapa s barogramem podporuje dlaždice, ovládání a celou obrazovku", asy
   await expect(profile).toBeVisible();
   const mapBounds = (await map.boundingBox())!;
   expect((await profile.boundingBox())!.y).toBeGreaterThan(mapBounds.y + mapBounds.height);
-  for (const text of ["Startovní páska", "Cílová páska", "Válec", "Sektor"]) {
+  for (const text of ["Startovní páska", "Cílová páska", "Cylindr", "Sektor", "Deklarace"]) {
     await expect(panel.getByText(text, { exact: true })).toBeVisible();
   }
   await expect(panel.getByRole("link", { name: /OpenStreetMap/ })).toBeVisible();
@@ -88,4 +147,11 @@ test("mapa s barogramem podporuje dlaždice, ovládání a celou obrazovku", asy
   await expect(page.getByText(/Uložená revize/)).toBeVisible();
   await expect(panel.getByRole("checkbox", { name: "Mapový podklad" })).not.toBeChecked();
   await expect(panel.getByRole("checkbox", { name: "Terén", exact: true })).not.toBeChecked();
+  const order = page.getByLabel("Pořadí otočných bodů");
+  await order.selectOption("2,1");
+  await expect(panel.getByText("Hodnocená trať", { exact: true })).toBeVisible();
+  await expect(panel.getByText("Deklarace", { exact: true })).toBeVisible();
+  await order.selectOption("1,2");
+  await expect(panel.getByText("Hodnocená trať", { exact: true })).toHaveCount(0);
+  await expect(panel.getByText("Deklarace", { exact: true })).toBeVisible();
 });

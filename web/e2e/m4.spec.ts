@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { blockMapServices, expect, test } from "./fixtures.js";
+import { blockMapServices, eventRow, expect, openEventProposals, test } from "./fixtures.js";
 import { readFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { newDraft, emptyCell, sealCalibrationRecord } from "../../dist/calibration-record.js";
@@ -31,10 +31,13 @@ test("referenční let lze projít a uloženou revizi zobrazit bez přepočtu", 
   await expect(correction).not.toBeChecked();
   await expect(correction).toBeDisabled();
 
+  await openEventProposals(page, "Vypnutí");
   const logger = page.locator(".candidate").filter({ hasText: "Začátek bezmotorového letu z loggeru" });
   await logger.getByRole("button", { name: /08:59:02/ }).click();
   await expect(page.locator(".fix-heading")).toContainText("08:59:02");
   await logger.getByRole("button", { name: "Potvrdit", exact: true }).click();
+  await eventRow(page, "Vypnutí").getByText("Okolní fixy manévru", { exact: true }).first().click();
+  await expect(eventRow(page, "Vypnutí").getByRole("columnheader", { name: "Směr °" })).toBeVisible();
   await expect(page.locator(".event-table")).toContainText("Potvrzeno");
   await expect(page.locator(".event-table")).toContainText("VBT");
   await expect(page.locator(".metric-strip")).toContainText("510,081 km");
@@ -268,9 +271,9 @@ test("archivy se stejným číslem revize zachovají vlastní kalibraci a důkaz
     await upload(other, "Otevřít hodnocení", { name: written.name, mimeType: "application/json", buffer: written.bytes });
     const missing = other.getByText(/Použitá revize kalibrace chybí/);
     await expect(missing).toBeVisible();
-    await other.getByRole("button", { name: "Výškové maximum", exact: true }).click();
-    const maximum = archived.statistics.heights.maximum[0];
-    const expected = new Intl.NumberFormat("cs", { maximumFractionDigits: 2 }).format(maximum.pressureRawM + 100);
+    await other.getByRole("button", { name: "Konec úseku", exact: true }).click();
+    const end = archived.eventProposals.end[0].evidence;
+    const expected = new Intl.NumberFormat("cs", { maximumFractionDigits: 2 }).format(end.pressureRawM + 100);
     await expect(other.locator(".fix-values div").filter({ hasText: "Kalibrovaná" })).toContainText(expected + " m");
 
     await other.getByRole("button", { name: "Kalibrace", exact: true }).click();
@@ -289,10 +292,10 @@ test("archivy se stejným číslem revize zachovají vlastní kalibraci a důkaz
       .toHaveValue(otherArchived.appliedCalibrationRef.calibrationSha256);
     await expect(selectedHeight).not.toContainText(expected + " m");
     await expect(other.locator(".profile-panel")).toContainText("Celý záznam");
-    await other.getByRole("button", { name: "Výškové maximum", exact: true }).click();
-    const otherMaximum = otherArchived.statistics.heights.maximum[0].pressureCalibratedM;
-    expect(otherMaximum - maximum.pressureCalibratedM).toBeCloseTo(400);
-    await expect(selectedHeight).toContainText(new Intl.NumberFormat("cs", { maximumFractionDigits: 2 }).format(otherMaximum) + " m");
+    await other.getByRole("button", { name: "Konec úseku", exact: true }).click();
+    const otherEnd = otherArchived.eventProposals.end[0].evidence.pressureCalibratedM;
+    expect(otherEnd - end.pressureCalibratedM).toBeCloseTo(400);
+    await expect(selectedHeight).toContainText(new Intl.NumberFormat("cs", { maximumFractionDigits: 2 }).format(otherEnd) + " m");
   } finally {
     await other.close();
   }

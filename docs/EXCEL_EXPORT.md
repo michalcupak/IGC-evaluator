@@ -42,7 +42,7 @@ Exportér používá seznam konkrétních vstupů a identifikovanou verzi šablo
 
 | Řádek | Událost |
 | ---: | --- |
-| 3 | Vzlet |
+| 3 | Vzlet (začátek rozjezdu) |
 | 8 | Vypnutí |
 | 13 | VBT |
 | 18 | 1. OB |

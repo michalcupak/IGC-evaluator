@@ -89,8 +89,9 @@ function calibrationRows(calibration: ConfirmedCalibration, fixes: readonly Sour
 export async function exportEvaluationWorkbook(input: ExportInput) {
   const { flight, evaluation, calibration } = input;
   if (evaluation.igc.sha256 !== flight.sha256) throw new Error("Hodnocení patří k jinému IGC.");
-  const inputs = readExcelInputs(input.inputs);
-  if (inputs.takeoff === null || inputs.landing === null) throw new Error("Zvolte zaznamenané fixy vzletu a přistání.");
+  const savedInputs = readExcelInputs(input.inputs);
+  const inputs = { ...savedInputs, takeoff: evaluation.selections.performances?.rollStartFixIndex ?? null };
+  if (inputs.takeoff === null || inputs.landing === null) throw new Error("Zvolte zaznamenané fixy začátku rozjezdu a přistání.");
   const claim = evaluation.claims.find(({ profileId, claimType }) => profileId === diamondProfile.id && claimType === "diamond_distance");
   if (!claim || !claim.course.selected || !("route" in claim.course) || !claim.course.route ||
       claim.course.route.length !== 4 || claim.course.selected.turnpoints.length !== 2) {
@@ -153,10 +154,11 @@ export async function exportEvaluationWorkbook(input: ExportInput) {
   const takeoff = readEventFix(flight, inputs.takeoff);
   const landing = readEventFix(flight, inputs.landing);
   const releaseFix = sourceFix(flight, release.evidence);
-  if (takeoff.elapsedSeconds > releaseFix.elapsedSeconds || landing.elapsedSeconds < selected.finish.evidence.elapsedSeconds ||
+  if (takeoff.elapsedSeconds >= releaseFix.elapsedSeconds) throw new Error("Začátek rozjezdu musí předcházet vypnutí.");
+  if (landing.elapsedSeconds < selected.finish.evidence.elapsedSeconds ||
       landing.elapsedSeconds < gain.selected.high.elapsedSeconds ||
       (evaluation.end && landing.elapsedSeconds < evaluation.end.evidence.elapsedSeconds)) {
-    throw new Error("Vzlet musí předcházet vypnutí. Přistání musí následovat po cíli, převýšení a konci hodnoceného úseku.");
+    throw new Error("Přistání musí následovat po cíli, převýšení a konci hodnoceného úseku.");
   }
   if (selected.finish.directionAfter && landing.elapsedSeconds < selected.finish.directionAfter.elapsedSeconds) {
     throw new Error("Směr průletu cílem dokládá až fix v " + selected.finish.directionAfter.clockUtc +

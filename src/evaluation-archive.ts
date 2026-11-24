@@ -1,4 +1,5 @@
 import type { EvaluationSnapshot } from "./evaluation.js";
+import { proposedGroundEvents } from "./evaluation-events.js";
 import { performanceCalibrationStatuses, performanceCatalog } from "./performances.js";
 
 function object(value: unknown): Record<string, unknown> {
@@ -61,11 +62,32 @@ export function readEvaluationArchive(text: string, igcSha256: string): Evaluati
     }
   }
   const landingFixIndex = selections.performances === undefined ? null : object(selections.performances).landingFixIndex ?? null;
+  const rollStartFixIndex = selections.performances === undefined ? null : object(selections.performances).rollStartFixIndex;
+  if (selections.confirmedEvents !== undefined) {
+    const applied = { end: selections.endFixIndex, landing: landingFixIndex, rollStart: rollStartFixIndex };
+    if (Object.entries(object(selections.confirmedEvents)).some(([event, index]) =>
+      !Object.hasOwn(applied, event) || !validIndex(index) || applied[event as keyof typeof applied] !== index)) {
+      throw new Error("Neplatné potvrzení uložené události.");
+    }
+  }
+  if (data.eventProposals !== undefined) {
+    const proposals = object(data.eventProposals);
+    const confirmed = selections.confirmedEvents === undefined ? {} : object(selections.confirmedEvents);
+    for (const kind of proposedGroundEvents) {
+      const list = proposals[kind];
+      if (!Array.isArray(list) || list.some((entry) => {
+        const { evidence, note } = object(entry);
+        return typeof note !== "string" || object(evidence).kind !== "recorded" || !pointEvidence(evidence);
+      }) || (confirmed[kind] !== undefined && !list.some(({ evidence }) => evidence.fixIndex === confirmed[kind]))) {
+        throw new Error("Neplatné uložené návrhy události.");
+      }
+    }
+  }
   if (data.performances !== undefined) {
     if (data.end === null ? selections.endFixIndex !== null : !matchesEnd(data.end, selections.endFixIndex)) {
       throw new Error("Neplatný uložený konec úseku.");
     }
-    validatePerformances(data.performances, landingFixIndex);
+    validatePerformances(data.performances, landingFixIndex, rollStartFixIndex);
   }
   if (data.heightCorrectionMode === "pressure_calibrated") {
     const calibration = object(data.appliedCalibrationRef);
@@ -166,14 +188,18 @@ function distanceVariant(value: unknown) {
   return optionalNumber(score.officialM) && [score.lossM, score.limitM, score.zoneDeductionM, score.heightDeductionM].every(finite);
 }
 
-function validatePerformances(value: unknown, landingFixIndex: unknown) {
+function matchesRecordedPosition(value: unknown, index: unknown) {
+  if (value === null) return index === null;
+  const point = object(value);
+  return point.kind === "recorded" && point.fixIndex === index && point.coordinates !== null && pointEvidence(point);
+}
+
+function validatePerformances(value: unknown, landingFixIndex: unknown, rollStartFixIndex: unknown) {
   const data = object(value);
   const fail = () => { throw new Error("Neplatný uložený přehled výkonů."); };
-  const landing = data.landing === null ? null : object(data.landing);
   if (!Array.isArray(data.claims) || data.claims.length !== performanceCatalog.length ||
-      (landing === null ? landingFixIndex !== null
-        : landing.kind !== "recorded" || landing.fixIndex !== landingFixIndex || landing.coordinates === null ||
-          !pointEvidence(landing))) return fail();
+      !matchesRecordedPosition(data.landing, landingFixIndex) ||
+      (data.rollStart !== undefined && !matchesRecordedPosition(data.rollStart, rollStartFixIndex))) return fail();
   for (const [index, item] of data.claims.entries()) {
     const claim = object(item);
     const expected = performanceCatalog[index]!;
