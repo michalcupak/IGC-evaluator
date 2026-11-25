@@ -21,11 +21,11 @@ V části **Hodnocení letu** klikněte na **Vybrat IGC** nebo přetáhněte sou
 
 ### Mapa a barogram
 
-Mapu posunete tažením nebo pomocí **Shift + šipky**. Přiblížíte ji nebo oddálíte kolečkem či tlačítky **+** a **−**. **Celý let** obnoví celkový pohled. **Okolí bodu** přiblíží mapu a nastaví v barogramu 15minutový výřez. Pokud je let kratší, vidíte celý záznam. **Celá obrazovka** zahrnuje mapu, barogram i Události.
+Mapu posunete tažením nebo pomocí **Shift + šipky**. Přiblížíte ji nebo oddálíte kolečkem či tlačítky **+** a **−**. **Celý let** obnoví celkový pohled. **Okolí bodu** přiblíží mapu a nastaví v barogramu 15minutový výřez. Pokud je let kratší, vidíte celý záznam. **Celá obrazovka** zahrnuje mapu, barogram i Události. Volná výška připadne mapě.
 
-Mapa zobrazuje startovní a cílovou pásku, trať z deklarace a zóny otočných bodů. Když se hodnocená trať liší od deklarace, uvidíte obě. Pásky mají modrou a červenou barvu. Cylindr i sektor mají plnou fialovou hranici a sektor je bez výplně. V barogramu je tlaková výška oranžovočervená a výška GNSS modrá přerušovaná. Kalibrovaná tlaková výška má fialovou čáru.
+Mapa zobrazuje startovní a cílovou pásku, trať z deklarace a zóny otočných bodů. Když se hodnocená trať liší od deklarace, uvidíte obě. Pásky mají modrou a červenou barvu. Fialová ramena sektoru se na mapě kreslí do vzdálenosti 10 km od otočného bodu. Výpočet používá celý sektor podle pravidel. V barogramu je tlaková výška oranžovočervená a výška GNSS modrá přerušovaná. Kalibrovaná tlaková výška má fialovou čáru.
 
-Barogram přibližujete kolečkem nebo tlačítky **+** a **−**. Přiblížený pohled posunete tažením pozadí. Fix vyberete kliknutím nebo tažením jeho svislé značky. Šipky **←** a **→** vybírají sousední fix i po použití ovládacích prvků mapy, barogramu nebo Událostí. Najetím na světlou svislou čáru zobrazíte celý název události.
+Barogram přibližujete kolečkem nebo tlačítky **+** a **−**. Přiblížený pohled posunete tažením pozadí. Fix vyberete kliknutím nebo tažením jeho svislé značky. Po kliknutí do karty vybírají šipky **←** a **→** sousední fix. Oranžové čáry označují události. Návrhy jsou čárkované, body ze zvolených údajů mají plnou čáru. Najetím na čáru zobrazíte celý název události.
 
 V záhlaví barogramu uvidíte čas, původní a kalibrovanou tlakovou výšku, výšku GNSS, rychlost vůči zemi, vário a dostupný ENL a MOP. Průměrné vário ukazuje změnu tlakové nebo kalibrované výšky za posledních 60 sekund. Na ose pod grafem vyberete fix kliknutím, tažením značky nebo tlačítky po stranách. Tažením zvýrazněného pásu posunete výřez. Když se pás a značka překrývají, tažením značky posouváte fix. Při posunu výřezu zůstává fix vybraný, i když se ocitne mimo výřez.
 
@@ -39,7 +39,7 @@ Výpočet automaticky použije vydání pravidel podporovaná verzí aplikace. Z
 
 ### Události
 
-**Události** jsou vpravo od mapy a barogramu. Na užších obrazovkách jsou pod barogramem. Po sbalení zůstanou viditelné názvy bodů. Kliknutím na název přiblížíte vybraný fix nebo doporučený návrh. Žlutý řádek ukazuje návrh k potvrzení a červený chybějící nebo časově neplatnou volbu. Tlačítko s šipkou a počtem návrhů otevře jejich seznam. Volbu použijte tlačítkem **Potvrdit**, křížek ji zruší. Pro ruční volbu vyberte fix a v záhlaví mapy otevřete **Označit událost**.
+**Události** jsou vpravo od mapy a barogramu. Na užších obrazovkách jsou pod barogramem. Delší tabulku posouváte samostatně. Tlačítko vlevo od nadpisu ji sbalí na názvy bodů. Kliknutím na název přiblížíte vybraný fix nebo doporučený návrh. Žlutý řádek ukazuje návrh k potvrzení, světle žlutý bod odvozený z návrhů a červený chybějící nebo časově neplatnou volbu. Tlačítko s šipkou a počtem návrhů otevře jejich seznam. Volbu použijte tlačítkem **Potvrdit**, křížek ji zruší. Pro ruční volbu vyberte fix a v záhlaví mapy otevřete **Označit událost**.
 
 - **Začátek rozjezdu** je společný pro stříbrnou vzdálenost a pole **Vzlet** v Excelu.
 - **Vypnutí** označuje začátek bezmotorového úseku.

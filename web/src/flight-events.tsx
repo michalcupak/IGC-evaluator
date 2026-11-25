@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { EventKind } from "../../src/evaluation-events.js";
 import type { Coordinates } from "../../src/geodesy.js";
 import { PanelProgress } from "./progress.js";
@@ -63,14 +63,23 @@ export function FlightEvents({ events, evidence, calibrated, busy, previewPendin
   const collapseId = tableId + "-collapse";
   const [expanded, setExpanded] = useState<Set<EventKind>>(() => new Set());
   const [returnFocus, setReturnFocus] = useState<string | null>(null);
+  const panel = useRef<HTMLElement>(null);
+  const lastDisplayed = useRef(events);
+  useLayoutEffect(() => {
+    if (!previewPending) lastDisplayed.current = events;
+  }, [events, previewPending]);
+  const displayed = previewPending ? lastDisplayed.current : events;
   useEffect(() => {
-    if (busy || !returnFocus) return;
+    if (busy || previewPending || !returnFocus) return;
     const frame = requestAnimationFrame(() => {
-      (document.getElementById(returnFocus) ?? document.getElementById(collapseId))?.focus({ preventScroll: true });
+      const active = document.activeElement;
+      if (!active || active === document.body || panel.current?.contains(active)) {
+        (document.getElementById(returnFocus) ?? document.getElementById(collapseId))?.focus({ preventScroll: true });
+      }
       setReturnFocus(null);
     });
     return () => cancelAnimationFrame(frame);
-  }, [busy, returnFocus, collapseId]);
+  }, [busy, previewPending, returnFocus, collapseId]);
   function setOpen(kind: EventKind, open: boolean) {
     setExpanded((current) => {
       const next = new Set(current);
@@ -83,24 +92,24 @@ export function FlightEvents({ events, evidence, calibrated, busy, previewPendin
     return fmt(calibrated ? item.pressureCalibratedM : item.pressureRawM, "m");
   }
   const collapseLabel = collapsed ? "Rozbalit události" : "Sbalit události";
-  return <section className="events-panel" aria-labelledby={tableId + "-title"}>
-    <header className="panel-head"><h2 id={tableId + "-title"}>Události</h2>
-      {!collapsed && <small>{calibrated ? "Kalibrovaná výška" : "Tlaková výška"}</small>}
+  return <section className="events-panel" ref={panel} aria-labelledby={tableId + "-title"}>
+    <header className="panel-head">
       <button type="button" className="button small events-collapse" id={collapseId}
         aria-label={collapseLabel} title={collapseLabel} aria-expanded={!collapsed} aria-controls={tableId}
-        onClick={onToggle}><span aria-hidden="true">{collapsed ? "«" : "»"}</span></button>
+        disabled={previewPending} onClick={onToggle}><span aria-hidden="true">{collapsed ? "«" : "»"}</span></button>
+      <h2 id={tableId + "-title"}>Události</h2>
+      {!collapsed && <small>{calibrated ? "Kalibrovaná výška" : "Tlaková výška"}</small>}
     </header>
-    {previewPending && <PanelProgress label="Dopočítávám události…" />}
-    <div className="table-wrap" id={tableId} aria-busy={previewPending}>
+    <div className="table-wrap events-scroll" id={tableId} tabIndex={0} aria-label="Tabulka událostí" aria-busy={previewPending} inert={previewPending}>
       <table className={"event-table" + (collapsed ? " events-collapsed" : "")}>
         {!collapsed && <><colgroup><col /><col className="event-time-col" /><col className="event-height-col" /><col className="event-status-col" /></colgroup>
           <thead><tr><th scope="col">Bod</th><th scope="col">Čas UTC</th><th scope="col">Výška</th><th scope="col">Stav</th></tr></thead></>}
-        {events.map(({ name, evidence: item, state, provisional, editable }) => {
+        {displayed.map(({ name, evidence: item, state, provisional, editable }) => {
           const open = !collapsed && !!editable && expanded.has(editable.kind);
           const candidateId = tableId + "-" + editable?.kind;
           const toggleId = candidateId + "-toggle";
           return <tbody className="event-group" key={name}>
-            <tr className={[editable?.tone ?? (provisional ? "proposed" : ""), evidence === item && item ? "selected" : ""]
+            <tr className={[editable?.tone ?? (provisional ? "provisional" : ""), evidence === item && item ? "selected" : ""]
               .filter(Boolean).join(" ")}>
               <th scope="row">{item ? <button type="button" className="table-button" onClick={() => onSelect(item)}>{name}</button> : name}</th>
               {!collapsed && <>
@@ -157,5 +166,6 @@ export function FlightEvents({ events, evidence, calibrated, busy, previewPendin
         })}
       </table>
     </div>
+    {previewPending && <PanelProgress label="Dopočítávám události…" overlay />}
   </section>;
 }

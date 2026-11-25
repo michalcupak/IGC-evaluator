@@ -5,8 +5,8 @@ function ProgressText({ label }: { label: string }) {
   return <p className="progress-text" role="status"><span className="progress-spinner" aria-hidden="true" />{label}</p>;
 }
 
-export function PanelProgress({ label }: { label: string }) {
-  return <div className="panel-progress"><ProgressText label={label} /></div>;
+export function PanelProgress({ label, overlay = false }: { label: string; overlay?: boolean }) {
+  return <div className={overlay ? "panel-progress-overlay" : "panel-progress"}><ProgressText label={label} /></div>;
 }
 
 export function ProcessingDialog({ label }: { label: string }) {

@@ -249,10 +249,12 @@ export function FlightProfile({ timed, range, focus, calibration, terrain, terra
     const canvas = ref.current;
     if (!canvas) return;
     function wheel(event: WheelEvent) {
+      if (!event.deltaY || event.ctrlKey) return;
       event.preventDefault();
       const bounds = canvas!.getBoundingClientRect();
       const fraction = clamp((event.clientX - bounds.left - plotLeft) / plotWidth(bounds.width), 0, 1);
-      wheelAction.current(event.deltaY < 0 ? .74 : 1 / .74, fraction);
+      const pixels = event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? bounds.height : 1);
+      wheelAction.current(Math.exp(clamp(pixels, -180, 180) / 1200), fraction);
     }
     canvas.addEventListener("wheel", wheel, { passive: false });
     return () => canvas.removeEventListener("wheel", wheel);
@@ -302,7 +304,7 @@ export function FlightProfile({ timed, range, focus, calibration, terrain, terra
       const span = ctx.measureText(marker.shortName).width + 13;
       const placeLabel = range && left >= nextLabel && left + span < w - plotRight;
       ctx.setLineDash(marker.proposed ? [4, 4] : []);
-      segment(ctx, [left, plotTop], [left, h - plotBottom], marker.proposed ? "#c6aa80" : "#a9bcaf", 1.2);
+      segment(ctx, [left, plotTop], [left, h - plotBottom], "#b36b21", 1.2);
       if (placeLabel) {
         ctx.fillStyle = "#52665f";
         ctx.fillText(marker.shortName, left + 4, plotTop + 11);

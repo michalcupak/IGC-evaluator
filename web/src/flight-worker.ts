@@ -36,7 +36,6 @@ const worker = self as unknown as {
   postMessage(data: Reply, transfer?: Transferable[]): void;
 };
 
-declare const __IGC_APP_VERSION__: string;
 
 async function bundledExcel() {
   const base = import.meta.env.BASE_URL + "excel-assets/";

@@ -35,7 +35,13 @@ test("hlavní výpočet má překryv a dobíhající náhled vlastní stav karet
   await expect(dialog).toHaveCount(0);
   const events = page.getByRole("region", { name: "Události", exact: true });
   const performances = page.getByRole("region", { name: "Přehled výkonů" });
-  await expect(events.getByText("Dopočítávám události…")).toBeVisible();
+  const overlay = events.locator(".panel-progress-overlay");
+  await expect(overlay).toHaveText("Dopočítávám události…");
+  const covered = await overlay.boundingBox();
+  const eventsBox = (await events.boundingBox())!;
+  expect(covered!.width).toBeCloseTo(eventsBox.width, 0);
+  expect(covered!.height).toBeCloseTo(eventsBox.height - 1, 0);
+  await expect(events.locator(".events-scroll")).toHaveAttribute("inert", "");
   await expect(performances.getByText("Dopočítávám předběžné výkony…")).toBeVisible();
   await expect(page.getByRole("button", { name: "Uložit hodnocení" })).toBeEnabled();
   await continueWork("preview");
@@ -51,12 +57,14 @@ test("hlavní výpočet má překryv a dobíhající náhled vlastní stav karet
   await expect(mark).toHaveAttribute("aria-expanded", "true");
   await mark.press("Escape");
   await expect(mark).toHaveAttribute("aria-expanded", "false");
+  const previousRows = await events.locator(".event-table").innerText();
   await openMarkEvent(page);
   await page.getByRole("button", { name: "Nastavit vypnutí", exact: true }).click();
   await expect(dialog).toContainText("Přepočítávám let");
   await continueWork("evaluate");
   await expect(dialog).toHaveCount(0);
   await expect(events.getByText("Dopočítávám události…")).toBeVisible();
+  expect(await events.locator(".event-table").innerText()).toEqual(previousRows);
   await expect(mark).toBeFocused();
   await page.keyboard.press("ArrowRight");
   await expect(timeline).toHaveAttribute("aria-valuetext", "08:00:50 UTC");
@@ -85,7 +93,7 @@ test("přehled výkonů propojuje fixy s barogramem a obnovuje volby z JSON", as
   await expect(silver.getByRole("cell").nth(2)).toHaveText(/162,65 km/);
   await expect(silver).not.toContainText(/Předběžně/);
   await expect(panel.getByRole("button", { name: "Vytrvalost · 5 hodin", exact: true })).toHaveCount(1);
-  await expect(eventRow(page, "Převýšení · dolní bod")).toHaveClass(/proposed/);
+  await expect(eventRow(page, "Převýšení · dolní bod")).toHaveClass(/provisional/);
   await expect(page.locator(".event-table").getByRole("button", { name: /^OB [12]/ })).toHaveCount(2);
   const initialDownload = page.waitForEvent("download");
   await page.getByRole("button", { name: "Uložit hodnocení", exact: true }).click();

@@ -247,11 +247,17 @@ export function FlightView({ flight, result, preview, previewPending, calibratio
     </div>
 
     <section ref={panel.ref} className={"panel map-panel fullscreen-panel" + (panel.fallback ? " is-expanded" : "")}
-      id="flight-map" onKeyDown={navigateFixes} onClickCapture={(event) => {
-        if (event.target instanceof Element) event.target.closest("button")?.focus({ preventScroll: true });
+      id="flight-map" tabIndex={-1} aria-labelledby="flight-map-title" onKeyDown={navigateFixes} onClickCapture={(event) => {
+        if (!(event.target instanceof Element)) return;
+        const control = event.target.closest("button, input, label, select, textarea, a[href], summary, [contenteditable], [tabindex]");
+        if (control instanceof HTMLButtonElement) control.focus({ preventScroll: true });
+        else if (control instanceof HTMLElement && control.matches(".events-scroll")) control.focus({ preventScroll: true });
+        else if (control === event.currentTarget && window.getSelection()?.isCollapsed !== false) {
+          event.currentTarget.focus({ preventScroll: true });
+        }
       }}>
       <header className="panel-head map-heading">
-        <h2>Mapa letu a barogram</h2>
+        <h2 id="flight-map-title">Mapa letu a barogram</h2>
         <div className="actions compact">
           <label><input type="checkbox" checked={basemap} onChange={(event) =>
             onMapLayers({ ...mapLayers, basemap: event.target.checked })} /> Mapový podklad</label>
@@ -261,8 +267,8 @@ export function FlightView({ flight, result, preview, previewPending, calibratio
             Celý let</button>
           <button className="button small" onClick={() => focus?.elapsed != null && zoomAt(focus.elapsed)}
             aria-disabled={focus?.elapsed == null}>Okolí bodu</button>
-          <FullscreenButton panel={panel} />
           <MarkEvent actions={eventActions} disabled={busy} />
+          <FullscreenButton panel={panel} />
         </div>
       </header>
       <div className="flight-overview" data-events-collapsed={eventsCollapsed}>

@@ -6,7 +6,7 @@ import { evaluationTemplateSpec, templateFileName, validateRelease } from "./src
 
 const root = fileURLToPath(new URL("./web/", import.meta.url));
 const modules = fileURLToPath(new URL("./node_modules/", import.meta.url));
-const app = JSON.parse(await readFile(new URL("./package.json", import.meta.url), "utf8")) as { version: string };
+const app = JSON.parse(await readFile(new URL("./package.json", import.meta.url), "utf8")) as { version: string; appUpdatedAt: string };
 
 async function prepareExcelAssets() {
   const template = await readFile(new URL("./references/excel/" + templateFileName, import.meta.url));
@@ -41,7 +41,7 @@ export default defineConfig(async ({ command, isPreview }) => {
   }
   return {
     root,
-    define: { __IGC_APP_VERSION__: JSON.stringify(app.version) },
+    define: { __IGC_APP_VERSION__: JSON.stringify(app.version), __IGC_APP_UPDATED_AT__: JSON.stringify(app.appUpdatedAt) },
     server: { host: "127.0.0.1", fs: { allow: [dirname(root.replace(/\/$/, ""))] } },
     build: { outDir: "../dist/web", emptyOutDir: true },
   };

@@ -47,12 +47,13 @@ export function useFullscreenPanel() {
         setFallback(false);
       }
       if (event.key !== "Tab") return;
-      const focusable = [...panel.querySelectorAll<HTMLElement>("button, a[href], input, select, textarea, [tabindex]")]
-        .filter((element) => element.tabIndex >= 0 && !element.matches(":disabled") && element.getClientRects().length > 0);
+      const focusable = [...panel.querySelectorAll<HTMLElement>("button, a[href], input, select, textarea, summary, [tabindex]")]
+        .filter((element) => element.tabIndex >= 0 && !element.matches(":disabled") && !element.closest("[inert]") &&
+          element.getClientRects().length > 0);
       const first = focusable[0];
       const last = focusable.at(-1);
       const active = document.activeElement;
-      if ((event.shiftKey ? first : last) === active || !panel.contains(active)) {
+      if ((event.shiftKey ? first : last) === active || !panel.contains(active) || (event.shiftKey && active === panel)) {
         event.preventDefault();
         (event.shiftKey ? last : first)?.focus();
       }

@@ -18,6 +18,7 @@ const colors = {
 const scaleSteps = [2_000_000, 1_000_000, 500_000, 200_000, 100_000, 50_000, 20_000,
   10_000, 5000, 2000, 1000, 500, 200, 100, 50, 20, 10, 5];
 const emptyRoute: readonly { coordinates: Coordinates; name: string }[] = [];
+const mapSectorRayM = 10_000;
 
 function path(ctx: CanvasRenderingContext2D, points: readonly Point[], wrapJump: number) {
   ctx.beginPath();
@@ -55,12 +56,15 @@ export function FlightMap({ flight, result, range, focus, variant, basemap, onli
       line: coordinates.map(mercator),
       tapes: [start, finish].map((frame) => frame ? [-90, 90].map((angle) =>
         mercator(destinationWgs84(frame.center, frame.forwardAzimuthDeg + angle, diamondProfile.lineLengthM / 2))) : []),
-      turns: coordinates.slice(1, -1).map((center, index) => ({
-        center,
-        sector: frames?.turns[index] ?? distanceCourseFrames(coordinates.slice(index, index + 3))?.turns[0],
-        circle: Array.from({ length: 33 }, (_, step) =>
-          mercator(destinationWgs84(center, step * 360 / 32, diamondProfile.cylinderRadiusM))),
-      })),
+      turns: coordinates.slice(1, -1).map((center, index) => {
+        const sector = frames?.turns[index] ?? distanceCourseFrames(coordinates.slice(index, index + 3))?.turns[0];
+        const halfAngle = diamondProfile.sectorAngleDeg / 2;
+        const rays = sector?.sectorAvailable ? [-halfAngle, halfAngle].map((offset) =>
+          Array.from({ length: 9 }, (_, step) => mercator(destinationWgs84(center,
+            sector.forwardAzimuthDeg + offset, mapSectorRayM * step / 8)))) : [];
+        return { rays, circle: Array.from({ length: 33 }, (_, step) =>
+          mercator(destinationWgs84(center, step * 360 / 32, diamondProfile.cylinderRadiusM))) };
+      }),
     };
   }, [route, variant?.startKind, variant?.finishKind]);
   const showAssessed = shapes.line.length > 1 && (shapes.line.length !== declarationLine.length ||
@@ -163,24 +167,16 @@ export function FlightMap({ flight, result, range, focus, variant, basemap, onli
     ctx.stroke();
     ctx.setLineDash([]);
 
-    for (const { center, sector, circle } of shapes.turns) {
-      const origin = at(mercator(center));
-      if (sector?.sectorAvailable) {
-        const rayLengthM = Math.min(8_000_000, (Math.hypot(origin[0] - w / 2, origin[1] - h / 2) + Math.hypot(w, h)) * 1.3 / ppm);
-        for (const offset of [-diamondProfile.sectorAngleDeg / 2, diamondProfile.sectorAngleDeg / 2]) {
-          const ray = Array.from({ length: 9 }, (_, step) => at(mercator(destinationWgs84(center,
-            sector.forwardAzimuthDeg + offset, rayLengthM * step / 8))));
-          path(ctx, ray, wrapJump);
-          ctx.lineWidth = 1.75;
-          ctx.strokeStyle = colors.route;
-          ctx.stroke();
-        }
+    for (const { rays, circle } of shapes.turns) {
+      ctx.lineWidth = 1.75;
+      ctx.strokeStyle = colors.route;
+      for (const ray of rays) {
+        path(ctx, ray.map(at), wrapJump);
+        ctx.stroke();
       }
       path(ctx, circle.map(at), wrapJump);
       ctx.fillStyle = "#8754a620";
       ctx.fill();
-      ctx.lineWidth = 1.75;
-      ctx.strokeStyle = colors.route;
       ctx.stroke();
     }
 
@@ -270,7 +266,7 @@ export function FlightMap({ flight, result, range, focus, variant, basemap, onli
       {shapes.tapes[0]?.length ? <span className="start">Startovní páska</span> : null}
       {shapes.tapes[1]?.length ? <span className="finish">Cílová páska</span> : null}
       {shapes.turns.length ? <span className="cylinder">Cylindr</span> : null}
-      {shapes.turns.some(({ sector }) => sector?.sectorAvailable) && <span className="sector">Sektor</span>}
+      {shapes.turns.some(({ rays }) => rays.length) && <span className="sector">Sektor</span>}
     </div>
   </>;
 }

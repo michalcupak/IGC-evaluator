@@ -31,6 +31,8 @@ type Session = { readonly flight: FlightData; readonly name: string; readonly re
 type View = "flight" | "calibration";
 const keyFor = (record: CalibrationRecord) => record.calibrationSha256;
 const emptyExcelInputs = readExcelInputs(undefined);
+const appUpdatedAt = new Intl.DateTimeFormat("cs-CZ", { dateStyle: "medium", timeZone: "UTC" })
+  .format(new Date(__IGC_APP_UPDATED_AT__));
 
 function sameRevision(ref: CalibrationRef | null | undefined, record: CalibrationRecord) {
   return ref?.id === record.id && ref.revision === record.revision && ref.sourceSha256 === record.source.sha256 &&
@@ -378,7 +380,11 @@ function App() {
       <div hidden={view !== "calibration"}><CalibrationPanel records={records} changed={refreshRecords} /></div>
     </main>
     {work && <ProcessingDialog label={work} />}
-    <footer className="shell app-footer"><span>IGC Evaluator</span><span>Výpočty WGS84 · časy v UTC</span></footer>
+    <footer className="app-footer">
+      <div className="footer-group"><strong>IGC Evaluator</strong><span>Michal Cupák · Sportovní komise AEČR</span></div>
+      <div className="footer-group"><span>Výpočty WGS84 · časy v UTC</span><span>Verze {__IGC_APP_VERSION__}</span>
+        <span>Aktualizováno <time dateTime={__IGC_APP_UPDATED_AT__}>{appUpdatedAt}</time></span></div>
+    </footer>
   </>;
 }
 

@@ -1,4 +1,5 @@
-import { eventRow, expect, test } from "./fixtures.js";
+import { readFile } from "node:fs/promises";
+import { eventRow, expect, openEventProposals, test } from "./fixtures.js";
 
 test("barogram přibližuje čas, posouvá výřez a umožňuje přenést návrh rozjezdu do hodnocení", async ({ page }) => {
   await page.goto("/");
@@ -62,12 +63,15 @@ test("barogram přibližuje čas, posouvá výřez a umožňuje přenést návrh
   await page.mouse.move(plotX(.5), y);
   await page.mouse.wheel(0, -150);
   await expect(panel).toContainText("Přiblížený úsek");
+  const wheelSpan = (await timeline.locator(".timeline-window").boundingBox())!.width / (await timeline.boundingBox())!.width;
+  expect(wheelSpan).toBeGreaterThan(.83);
+  expect(wheelSpan).toBeLessThan(.97);
   await page.mouse.down();
   await page.mouse.move(plotX(.3), y, { steps: 4 });
   await page.mouse.up();
   await expect(timeline).toHaveAttribute("aria-valuenow", "60");
   await page.mouse.click(plotX(.5), y);
-  expect(Number(await timeline.getAttribute("aria-valuenow"))).toBeGreaterThan(45);
+  expect(Number(await timeline.getAttribute("aria-valuenow"))).toBeGreaterThan(40);
 
   await panel.getByRole("button", { name: "Oddálit barogram" }).click();
   await page.mouse.click(plotX(.125), y);
@@ -116,10 +120,28 @@ test("barogram přibližuje čas, posouvá výřez a umožňuje přenést návrh
   const charts = mapPanel.locator(".flight-charts");
   const events = mapPanel.getByRole("region", { name: "Události", exact: true });
   await page.setViewportSize({ width: 1600, height: 960 });
+  const viewportWidth = await page.evaluate(() => document.documentElement.clientWidth);
+  const header = page.locator(".shell-header .shell");
+  const footer = page.getByRole("contentinfo");
+  expect((await header.boundingBox())!.width).toBe(viewportWidth);
+  expect((await footer.boundingBox())!.width).toBe(viewportWidth);
+  const app = JSON.parse(await readFile("package.json", "utf8"));
+  await expect(footer).toContainText("Michal Cupák · Sportovní komise AEČR");
+  await expect(footer).toContainText("Verze " + app.version);
+  await expect(footer.locator("time")).toHaveAttribute("datetime", app.appUpdatedAt);
   const expandedWidth = (await events.boundingBox())!.width;
   expect((await events.boundingBox())!.x).toBeCloseTo((await charts.boundingBox())!.x + (await charts.boundingBox())!.width, 0);
   expect((await page.locator("main").boundingBox())!.width).toBeGreaterThan(1500);
-  await events.getByRole("button", { name: "Sbalit události" }).click();
+  const collapse = events.getByRole("button", { name: "Sbalit události" });
+  const eventsHeading = events.getByRole("heading", { name: "Události" });
+  expect((await collapse.boundingBox())!.x).toBeLessThan((await eventsHeading.boundingBox())!.x);
+  await mapPanel.getByRole("heading", { name: "Mapa letu a barogram" }).click();
+  await page.keyboard.press("ArrowRight");
+  await expect(timeline).toHaveAttribute("aria-valuenow", "51");
+  await eventsHeading.click();
+  await page.keyboard.press("ArrowLeft");
+  await expect(timeline).toHaveAttribute("aria-valuenow", "50");
+  await collapse.click();
   expect((await events.boundingBox())!.width).toBeLessThan(expandedWidth * .65);
   await expect(roll.getByRole("cell")).toHaveCount(0);
   await roll.getByRole("button", { name: "Začátek rozjezdu" }).click();
@@ -202,6 +224,12 @@ test("mapa s barogramem podporuje dlaždice, ovládání a celou obrazovku", asy
   await page.keyboard.press("ArrowRight");
   await expect(timeline).toHaveAttribute("aria-valuenow", "2");
   const mark = panel.locator(".map-heading").getByRole("button", { name: "Označit událost" });
+  const enter = panel.getByRole("button", { name: "Celá obrazovka", exact: true });
+  expect(await mark.evaluate((element) => getComputedStyle(element.parentElement!).borderInlineStartWidth)).toBe("1px");
+  expect(await mark.evaluate((element) => getComputedStyle(element.parentElement!).borderInlineEndWidth)).toBe("1px");
+  await expect(panel.locator(".map-heading .actions").getByRole("button")).toHaveText([
+    "Celý let", "Okolí bodu", "Označit událost", "Celá obrazovka",
+  ]);
   await mark.click();
   await expect(panel.locator(".mark-event-options button")).toHaveText([
     "Začátek rozjezdu zde", "Nastavit vypnutí", "Konec úseku zde", "Přistání zde", "Počátek měření zde",
@@ -211,11 +239,29 @@ test("mapa s barogramem podporuje dlaždice, ovládání a celou obrazovku", asy
   await page.keyboard.press("Escape");
 
   await page.setViewportSize({ width: 1600, height: 900 });
-  await panel.getByRole("button", { name: "Celá obrazovka", exact: true }).click();
+  const mapHeight = (await map.boundingBox())!.height;
+  const profileHeight = (await profile.boundingBox())!.height;
+  await openEventProposals(page, "Vypnutí");
+  const proposals = events.locator(".event-proposals:visible");
+  await proposals.getByText("Okolní fixy manévru", { exact: true }).first().click();
+  const eventScroll = events.locator(".events-scroll");
+  await expect.poll(() => eventScroll.evaluate((node) => node.scrollHeight - node.clientHeight)).toBeGreaterThan(0);
+  const scrollWith = await eventScroll.evaluate((node) => {
+    const pageTop = window.scrollY;
+    node.scrollTop = node.scrollHeight;
+    return { moved: node.scrollTop, stayed: window.scrollY === pageTop };
+  });
+  expect(scrollWith.moved).toBeGreaterThan(0);
+  expect(scrollWith.stayed).toBe(true);
+  await eventRow(page, "Vypnutí").getByRole("button", { name: /^Návrhy/ }).click();
+  await enter.click();
   const exit = panel.getByRole("button", { name: "Ukončit celou obrazovku" });
   await expect(exit).toBeVisible();
   await expect(profile).toBeInViewport();
   await expect(events).toBeInViewport();
+  await expect.poll(async () => (await map.boundingBox())!.height).toBeGreaterThan(mapHeight);
+  expect((await profile.boundingBox())!.height).toBe(profileHeight);
+  expect((await panel.boundingBox())!.height).toBe(900);
   await page.keyboard.press("ArrowRight");
   await expect(timeline).toHaveAttribute("aria-valuenow", "4");
   await events.getByRole("button", { name: "Sbalit události" }).click();
