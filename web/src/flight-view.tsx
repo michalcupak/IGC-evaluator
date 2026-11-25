@@ -1,15 +1,18 @@
-import { useMemo, useState } from "react";
+import { useMemo, useState, type KeyboardEvent } from "react";
 import type { ConfirmedCalibration } from "../../src/calibration.js";
-import { eventIndex, eventKinds, type EventKind } from "../../src/evaluation-events.js";
+import { eventIndex, eventKinds, recommendedRelease, type EventKind } from "../../src/evaluation-events.js";
 import type { EvaluationSelections, EvaluationSnapshot } from "../../src/evaluation.js";
 import { emptyFixMetrics, fixMetrics } from "../../src/fix-metrics.js";
-import { isPositionFix, isTimedFix, recordedEvidence } from "../../src/flight-evidence.js";
+import { isPositionFix, isTimedFix, recordedEvidence, type TimedFix } from "../../src/flight-evidence.js";
 import type { IgcFix } from "../../src/igc.js";
 import type { DistanceVariant } from "../../src/performance-distance.js";
+import type { PerformancePreview } from "../../src/performance-preview.js";
 import { pressureHeights } from "../../src/pressure.js";
 import { eventNames, evidenceTime, FlightEvents, type EventCandidate, type FixEvidence, type FlightEvent } from "./flight-events.js";
+import { flightEventPoints } from "./flight-event-points.js";
 import { FlightMap } from "./flight-map.js";
-import { FlightProfile, fixFocus, type Focus, type ProfileEvent, type WindowRange } from "./flight-plots.js";
+import { FlightProfile, FlightTimeline, fixFocus, type Focus, type ProfileEvent, type WindowRange } from "./flight-plots.js";
+import { MarkEvent, type EventAction } from "./mark-event.js";
 import { PerformancePanel } from "./performance-panel.js";
 import type { FlightData } from "./flight-worker.js";
 import { useOnline, useTerrain } from "./terrain.js";
@@ -29,6 +32,7 @@ const eligibilityLabels: Record<string, string> = {
   needs_position_review: "Rozporné polohy", needs_gap_review: "Mezera k posouzení", release_required: "Čeká na vypnutí",
   no_complete_route: "Bez navazující trati", before_required_turnpoints: "Před dosažením obou OB",
 };
+const nearbySeconds = 15 * 60;
 
 function displayedRules({ id, edition, effectiveFrom, documentDate }: EvaluationSnapshot["rules"]["documents"][number]) {
   const name = id.startsWith("SC3B-") ? "Annex B" : id.startsWith("SC3C-") ? "Annex C" : id.startsWith("SC3-") ? "Section 3" : id;
@@ -42,37 +46,47 @@ function recordedStatus(value: string) {
   return value === "manual_override" ? "Ruční volba" : value === "confirmed" ? "Potvrzeno" : "Kandidát";
 }
 
+function displayFixTime(evidence: FixEvidence | null, fix: IgcFix | null | undefined, first: TimedFix | undefined) {
+  if (!evidence) return fix?.time ? fix.time.clockUtc + " UTC" : null;
+  if (evidence.kind === "recorded" || evidence.timestampUtc) return evidenceTime(evidence) + " UTC";
+  if (!first) return evidenceTime(evidence);
+  const utc = first.time.secondsOfDay + evidence.elapsedSeconds - first.time.elapsedSeconds;
+  return new Date(Math.round(utc * 1000)).toISOString().slice(11, 23) + " UTC";
+}
+
 export interface MapLayers {
   readonly basemap: boolean;
   readonly terrainEnabled: boolean;
 }
 
-export function FlightView({ flight, result, calibration, archived, busy, mapLayers, onMapLayers, onChange, onEvent }:
-  { flight: FlightData; result: EvaluationSnapshot; calibration: ConfirmedCalibration | null;
+export function FlightView({ flight, result, preview, previewPending, calibration, archived, busy, mapLayers, onMapLayers, onChange, onEvent }:
+  { flight: FlightData; result: EvaluationSnapshot; preview: PerformancePreview | null; previewPending: boolean; calibration: ConfirmedCalibration | null;
     archived: boolean; busy: boolean; mapLayers: MapLayers; onMapLayers: (layers: MapLayers) => void;
     onChange: (selections: EvaluationSelections) => void;
-    onEvent: (kind: EventKind, index: number | null, status: "confirmed" | "manual_override") => void }) {
+    onEvent: (kind: EventKind, index: number | null, status: "confirmed" | "manual_override") => Promise<boolean> }) {
   const [current, setCurrent] = useState<Focus | null>(null);
   const [range, setRange] = useState<WindowRange | null>(null);
   const [mapRange, setMapRange] = useState<WindowRange | null>(null);
   const [evidence, setEvidence] = useState<FixEvidence | null>(null);
+  const [eventsCollapsed, setEventsCollapsed] = useState(false);
   const [performanceMap, setPerformanceMap] = useState<{ revision: number; variant: DistanceVariant | null } | null>(null);
   const { basemap, terrainEnabled } = mapLayers;
   const [mapReset, setMapReset] = useState(0);
   const panel = useFullscreenPanel();
   const online = useOnline();
   const terrain = useTerrain(flight.fixes, terrainEnabled, online);
-  const first = flight.fixes.find((fix) => fix.time?.elapsedSeconds != null);
-  const last = flight.fixes.findLast((fix) => fix.time?.elapsedSeconds != null);
-  const focus = useMemo(() => current ?? (first ? fixFocus(first) : null), [current, first]);
+  const timed = useMemo(() => flight.fixes.filter(isTimedFix), [flight.fixes]);
+  const first = timed[0];
+  const last = timed.at(-1);
+  const initialFix = first ?? flight.fixes[0];
+  const focus = useMemo(() => current ?? (initialFix ? fixFocus(initialFix) : null), [current, initialFix]);
   const fix = focus ? flight.fixes[focus.fixIndex] : null;
   const claim = result.claims[0];
   const course = claim?.course;
-  const chosen = course?.selected;
   const { selections } = result;
   const activeVariant = performanceMap?.revision === result.revision ? performanceMap.variant : undefined;
 
-  function zoomAt(time: number, size = 180) {
+  function zoomAt(time: number, size = nearbySeconds) {
     const from = first?.time?.elapsedSeconds ?? time;
     const to = last?.time?.elapsedSeconds ?? time;
     if (to - from <= size) { setRange(null); setMapRange(null); return; }
@@ -91,6 +105,19 @@ export function FlightView({ flight, result, calibration, archived, busy, mapLay
     }
   }
 
+  function selectFixAt(index: number) {
+    const next = flight.fixes[index];
+    if (next) selectFix(next);
+  }
+
+  function navigateFixes(event: KeyboardEvent<HTMLElement>) {
+    if (busy || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey ||
+      !(event.target instanceof Element) || event.target.closest("input:not([type=checkbox]), select, textarea, [contenteditable]")) return;
+    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+    event.preventDefault();
+    if (focus) selectFixAt(focus.fixIndex + (event.key === "ArrowLeft" ? -1 : 1));
+  }
+
   function selectEvidence(next: FixEvidence) {
     const selectedFix = next.kind === "recorded" ? flight.fixes[next.fixIndex] : null;
     const hasUsableCoordinates = selectedFix && isPositionFix(selectedFix) &&
@@ -103,18 +130,6 @@ export function FlightView({ flight, result, calibration, archived, busy, mapLay
       fixIndex: next.kind === "recorded" ? next.fixIndex : next.representativeFix.fixIndex,
     });
     zoomAt(next.elapsedSeconds);
-  }
-
-  const crossings: FlightEvent[] = [];
-  if (chosen) {
-    crossings.push({ name: "VBT · " + (course && "route" in course ? course.route?.[0]?.name ?? "Start" : "Start"),
-      shortName: "VBT", evidence: chosen.start.evidence, state: recordedStatus(chosen.start.status) });
-    for (const turn of chosen.turnpoints) if (turn.selected) crossings.push({
-      name: "OB " + turn.order + " · " + turn.waypoint.name, shortName: "OB " + turn.order, evidence: turn.selected,
-      state: turn.selectedZone === "sector" ? "Sektor" : "Cylindr",
-    });
-    crossings.push({ name: "KBT · " + (course && "route" in course ? course.route?.at(-1)?.name ?? "Cíl" : "Cíl"),
-      shortName: "KBT", evidence: chosen.finish.evidence, state: recordedStatus(chosen.finish.status) });
   }
 
   const releaseCandidates: EventCandidate[] = [
@@ -156,6 +171,9 @@ export function FlightView({ flight, result, calibration, archived, busy, mapLay
     end: result.end?.evidence ?? null,
     landing: result.performances?.landing ?? null,
   };
+  const releaseSuggestion = recommendedRelease(result.release.proposals, {
+    rollStart: selectedEvents.rollStart?.elapsedSeconds, end: selectedEvents.end?.elapsedSeconds, landing: selectedEvents.landing?.elapsedSeconds,
+  });
   const manualEvents = eventKinds.map((kind): FlightEvent => {
     const proposals = kind === "release" ? releaseCandidates : result.eventProposals?.[kind] ?? [];
     const candidateIndices = new Set<number>();
@@ -165,7 +183,9 @@ export function FlightView({ flight, result, calibration, archived, busy, mapLay
       return true;
     });
     const selected = selectedEvents[kind];
-    const primary = selected ?? candidates[0]?.evidence ?? null;
+    const suggestedIndex = preview?.assumptions.find((assumption) => assumption.kind === kind)?.evidence.fixIndex ??
+      (kind === "release" ? releaseSuggestion?.fixIndex : candidates[0]?.evidence.fixIndex);
+    const primary = selected ?? candidates.find((candidate) => candidate.evidence.fixIndex === suggestedIndex)?.evidence ?? null;
     const status = kind === "release" ? selections.release?.status :
       selected && selections.confirmedEvents?.[kind] === selected.fixIndex ? "confirmed" : "manual_override";
     const releaseTime = selectedEvents.release?.elapsedSeconds;
@@ -174,31 +194,41 @@ export function FlightView({ flight, result, calibration, archived, busy, mapLay
         ? "Přistání musí následovat po vypnutí" : null);
     return { name: eventNames[kind], shortName: kind === "rollStart" ? "Rozjezd" : eventNames[kind], evidence: primary,
       state: timeProblem || (selected ? recordedStatus(status ?? "manual_override") : primary ? "Návrh" : "Neurčeno"),
-      editable: { kind, selected: selected !== null, candidates } };
+      editable: { kind, selected: selected !== null, candidates, suggestedIndex,
+        tone: timeProblem ? "missing" : selected ? "chosen" : primary ? "proposed" : "missing" } };
   });
-  const events = [...manualEvents.slice(0, 2), ...crossings, ...manualEvents.slice(2)];
-  if (result.statistics.gain?.selected) events.push(
-    { name: "Převýšení · dolní bod", shortName: "Převýšení min", evidence: result.statistics.gain.selected.low, state: "Statistika" },
-    { name: "Převýšení · horní bod", shortName: "Převýšení max", evidence: result.statistics.gain.selected.high, state: "Statistika" },
-  );
-  if (result.statistics.farthest?.candidates[0]) events.push({ name: "Nejvzdálenější bod", shortName: "Max. vzdálenost",
-    evidence: result.statistics.farthest.candidates[0], state: "Statistika" });
+  const { points: events, stats, provisional } = flightEventPoints(result, preview, manualEvents);
   const markers: ProfileEvent[] = events.flatMap((event) => event.evidence ? [{
     elapsed: event.evidence.elapsedSeconds, name: event.name, shortName: event.shortName ?? event.name,
-    time: evidenceTime(event.evidence), proposed: event.state === "Návrh",
+    time: evidenceTime(event.evidence), proposed: event.provisional || event.state === "Návrh",
   }] : []);
   const metrics = fix && focus?.kind === "recorded" ? fixMetrics(flight.fixes, fix,
     (sample) => calibrated ? heights ? heights.at(sample.pressureM).heightM : null : sample.pressureM) : emptyFixMetrics;
+  const selectedTime = displayFixTime(evidence, fix, first);
   const chartReadout = [
-    ["Čas", evidence ? evidenceTime(evidence) + " UTC" : fix?.time ? fix.time.clockUtc + " UTC" : "—"],
-    [calibrated ? "Kalibrovaná výška" : "Tlaková výška", fmt(calibrated ? paintedCorrected : paintedRaw, "m")],
+    ["Čas", selectedTime ?? "—"],
+    ["Tlaková výška", fmt(paintedRaw, "m")],
+    ["Kalibrovaná výška", fmt(paintedCorrected, "m")],
+    ["GNSS výška", fmt(paintedGnss, "m")],
     ["Rychlost", fmt(metrics.groundSpeedKmh, "km/h")],
     ["Vário", fmt(metrics.varioMps, "m/s")],
     ["Vário 60 s", fmt(metrics.vario60Mps, "m/s")],
+    ["ENL", focus?.kind === "recorded" ? fix?.extensions.ENL ?? "—" : "—"],
+    ["MOP", focus?.kind === "recorded" ? fix?.extensions.MOP ?? "—" : "—"],
   ];
   const chosenRelease = result.release.selected?.evidence.elapsedSeconds;
   const beforeRelease = canUseFix && (chosenRelease == null || (focus?.elapsed ?? Infinity) < chosenRelease);
   const afterRelease = chosenRelease == null || (focus?.elapsed ?? -Infinity) > chosenRelease;
+  const markFix = (kind: EventKind) => () => { if (fix) void onEvent(kind, fix.index, "manual_override"); };
+  const eventActions: readonly EventAction[] = [
+    { label: "Začátek rozjezdu zde", enabled: beforeRelease, choose: markFix("rollStart") },
+    { label: "Nastavit vypnutí", enabled: canUseFix, choose: markFix("release") },
+    { label: "Konec úseku zde", enabled: canUseEnd && afterRelease, choose: markFix("end") },
+    { label: "Přistání zde", enabled: canUseFix && afterRelease, choose: markFix("landing") },
+    { label: "Počátek měření zde", enabled: canUseFix, separated: true, choose: () => {
+      if (fix) onChange({ ...selections, distanceOrigin: { kind: "fix", fixIndex: fix.index } });
+    } },
+  ];
 
   return <>
     <div className="metric-strip">
@@ -208,15 +238,18 @@ export function FlightView({ flight, result, calibration, archived, busy, mapLay
       <div><span>Trať 3TP</span><strong>{course?.courseM != null ? km.format(course.courseM / 1000) + " km" : "—"}</strong>
         <small>{claim?.calculation ? "Srážka za zóny " + fmt(claim.calculation.zoneDeductionM / 1000, "km") +
           " · výšková " + fmt(claim.calculation.heightLossDeductionM / 1000, "km") : "Diamond Distance · 500 km"}</small></div>
-      <div><span>Převýšení v úseku</span><strong>{fmt(result.statistics.gain?.gainM, "m")}</strong>
-        <small>Od vypnutí · do zvoleného konce</small></div>
+      <div><span>Převýšení v úseku</span><strong>{fmt(stats.gain?.gainM, "m")}</strong>
+        <small>{provisional ? "Podle návrhů událostí" : "Od vypnutí · do zvoleného konce"}</small></div>
       <div><span>Použitá pravidla</span><ul className="used-rules">{result.rules.documents.map((document) => {
         const { name, date } = displayedRules(document);
         return <li key={document.id}><strong className="text-metric">{name}</strong><small>{date}</small></li>;
       })}</ul></div>
     </div>
 
-    <section ref={panel.ref} className={"panel map-panel fullscreen-panel" + (panel.fallback ? " is-expanded" : "")} id="flight-map">
+    <section ref={panel.ref} className={"panel map-panel fullscreen-panel" + (panel.fallback ? " is-expanded" : "")}
+      id="flight-map" onKeyDown={navigateFixes} onClickCapture={(event) => {
+        if (event.target instanceof Element) event.target.closest("button")?.focus({ preventScroll: true });
+      }}>
       <header className="panel-head map-heading">
         <h2>Mapa letu a barogram</h2>
         <div className="actions compact">
@@ -227,75 +260,49 @@ export function FlightView({ flight, result, calibration, archived, busy, mapLay
           <button className="button small" onClick={() => { setRange(null); setMapRange(null); setPerformanceMap(null); setMapReset((key) => key + 1); }}>
             Celý let</button>
           <button className="button small" onClick={() => focus?.elapsed != null && zoomAt(focus.elapsed)}
-            disabled={focus?.elapsed == null}>Okolí bodu</button>
+            aria-disabled={focus?.elapsed == null}>Okolí bodu</button>
           <FullscreenButton panel={panel} />
+          <MarkEvent actions={eventActions} disabled={busy} />
         </div>
       </header>
-      <div className="flight-charts">
-        <div className="map-chart">
-          <FlightMap key={mapReset} {...{ flight, result, focus, basemap, online }} range={mapRange} variant={activeVariant} onFix={selectFix} />
-        </div>
-        <div className="profile-panel">
-          <header className="panel-head profile-heading"><div><h2>Barogram</h2><small>{range ? "Přiblížený úsek" : "Celý záznam"}</small></div>
-            <dl className="profile-readout">{chartReadout.map(([label, value]) => <div key={label}>
-              <dt>{label}</dt><dd className="numeric">{value}</dd></div>)}</dl>
-          </header>
-          <FlightProfile fixes={flight.fixes} {...{ range, focus, calibration, terrain, terrainEnabled }}
-            events={markers} onFix={selectFix} onRange={setRange} />
-          <div className="scrubber">
-            <button className="button small" aria-label="Předchozí fix" disabled={!fix || fix.index <= 0}
-              onClick={() => fix && selectFix(flight.fixes[fix.index - 1]!)}>‹</button>
-            <input type="range" aria-label="Posun po fixech" min={0} max={Math.max(0, flight.fixes.length - 1)}
-              value={focus?.fixIndex ?? 0} onChange={(event) => selectFix(flight.fixes[Number(event.target.value)]!)} />
-            <button className="button small" aria-label="Následující fix" disabled={!fix || fix.index >= flight.fixes.length - 1}
-              onClick={() => fix && selectFix(flight.fixes[fix.index + 1]!)}>›</button>
-            <span className="numeric">#{fix?.index ?? "—"}</span>
+      <div className="flight-overview" data-events-collapsed={eventsCollapsed}>
+        <div className="flight-charts">
+          <div className="map-chart">
+            <FlightMap key={mapReset} {...{ flight, result, focus, basemap, online }} range={mapRange} variant={activeVariant} onFix={selectFix} />
+          </div>
+          <div className="profile-panel">
+            <header className="profile-point profile-heading">
+              <div className="profile-title"><h2>Barogram</h2><small>{range ? "Přiblížený úsek" : "Celý záznam"}</small></div>
+              <dl className="profile-readout">{chartReadout.map(([label, value]) => <div key={label}
+                className={label === (calibrated ? "Kalibrovaná výška" : "Tlaková výška") ? "current-height" : undefined}>
+                <dt>{label}</dt><dd className="numeric">{value}</dd></div>)}</dl>
+              <div className="profile-source">
+                <small>{evidence?.kind === "interpolated" ? "Interpolovaný průlet · řádky " + evidence.before.lineNumber + "–" + evidence.after.lineNumber
+                  : fix ? "Zaznamenaný fix · řádek " + fix.lineNumber : "Žádný vybraný fix"}</small>
+                {fix && <details className="fix-source"><summary>Původní B-záznamy</summary>
+                  <code className="break-all">{evidence?.kind === "interpolated" ? evidence.before.raw : fix.raw}</code>
+                  {evidence?.kind === "interpolated" && <code className="break-all">{evidence.after.raw}</code>}
+                </details>}
+              </div>
+            </header>
+            <FlightProfile {...{ timed, range, focus, calibration, terrain, terrainEnabled }}
+              events={markers} onFix={selectFix} onRange={setRange} />
+            {flight.fixes.length > 0 && <FlightTimeline {...{ timed, range, focus }} fixCount={flight.fixes.length}
+              focusTime={selectedTime} onFix={selectFixAt} onRange={setRange} />}
           </div>
         </div>
+        <FlightEvents events={events} evidence={evidence} calibrated={calibrated} busy={busy} previewPending={previewPending}
+          collapsed={eventsCollapsed} onToggle={() => setEventsCollapsed((previous) => !previous)} onEvent={onEvent}
+          onSelect={(item) => {
+            selectEvidence(item);
+            panel.ref.current?.querySelector(".profile-heading")?.scrollIntoView({ block: "nearest" });
+          }} />
       </div>
     </section>
 
-    <div className="flight-grid">
-      <FlightEvents events={events} evidence={evidence} calibrated={calibrated} busy={busy} onEvent={onEvent}
-        onSelect={(item) => { selectEvidence(item); document.getElementById("flight-map")?.scrollIntoView({ block: "nearest" }); }} />
-
-      <section className="panel fix-panel">
-        <header className="panel-head"><h2>Vybraný bod</h2><small>{evidence?.kind === "interpolated" ? "Interpolovaný průlet" : "Zaznamenaný fix"}</small></header>
-        <div className="panel-body">
-          <div className="fix-heading">
-            <strong className="numeric">{evidence ? evidenceTime(evidence) : fix?.time?.clockUtc ?? "—"} UTC</strong>
-            <span>{evidence?.kind === "interpolated" ? "Řádky " + evidence.before.lineNumber + "–" + evidence.after.lineNumber
-              : "Řádek " + (fix?.lineNumber ?? "—")}</span>
-          </div>
-          <dl className="fix-values">
-            <div><dt>Tlaková výška</dt><dd>{fmt(paintedRaw, "m")}</dd></div>
-            <div><dt>Kalibrovaná</dt><dd>{fmt(paintedCorrected, "m")}</dd></div>
-            <div><dt>GNSS výška</dt><dd>{fmt(paintedGnss, "m")}</dd></div>
-            {chartReadout.slice(2).map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
-            <div><dt>ENL</dt><dd>{focus?.kind === "recorded" ? fix?.extensions.ENL ?? "—" : "—"}</dd></div>
-            <div><dt>MOP</dt><dd>{focus?.kind === "recorded" ? fix?.extensions.MOP ?? "—" : "—"}</dd></div>
-          </dl>
-          {fix && <details className="fix-source"><summary>Původní B-záznamy</summary>
-            <code className="break-all">{evidence?.kind === "interpolated" ? evidence.before.raw : fix.raw}</code>
-            {evidence?.kind === "interpolated" && <code className="break-all">{evidence.after.raw}</code>}
-          </details>}
-          <div className="actions">
-            <button className="button small" disabled={busy || !canUseFix} onClick={() => fix && onEvent("release", fix.index, "manual_override")}>
-              Nastavit vypnutí</button>
-            <button className="button small" disabled={busy || !canUseEnd || !afterRelease}
-              onClick={() => fix && onEvent("end", fix.index, "manual_override")}>Konec úseku zde</button>
-            <button className="button small" disabled={busy || !canUseFix}
-              onClick={() => fix && onChange({ ...selections, distanceOrigin: { kind: "fix", fixIndex: fix.index } })}>Počátek měření zde</button>
-            <button className="button small" disabled={busy || !beforeRelease}
-              onClick={() => fix && onEvent("rollStart", fix.index, "manual_override")}>Začátek rozjezdu zde</button>
-            <button className="button small" disabled={busy || !canUseFix || !afterRelease}
-              onClick={() => fix && onEvent("landing", fix.index, "manual_override")}>Přistání zde</button>
-          </div>
-        </div>
-      </section>
-    </div>
-
-    <PerformancePanel results={result.performances} choices={selections.performances} busy={busy}
+    <PerformancePanel results={result.performances} preview={preview} previewPending={previewPending}
+      missingRelease={!selectedEvents.release && !releaseSuggestion}
+      choices={selections.performances} busy={busy}
       focusedFixIndex={canUseFix ? fix!.index : null}
       onChange={(performances) => onChange({ ...selections, performances })}
       onPoint={(point, variant) => {

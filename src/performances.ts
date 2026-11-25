@@ -1,5 +1,5 @@
 import type { ConfirmedCalibration } from "./calibration.js";
-import { gapSummary, positionGapTimes, requirePosition } from "./flight-analysis.js";
+import { firstSectionEnd, gapSummary, positionGapTimes, requirePosition } from "./flight-analysis.js";
 import { conflictingPositionTimes, coveredDuplicatePositionEnds, fixReference, isCoveredFixTime, isPositionFix, isTimedFix, recordedEvidence,
   type Heights, type PositionFix, type TimedFix } from "./flight-evidence.js";
 import type { ImportedIgc } from "./igc.js";
@@ -34,6 +34,12 @@ export const performanceCalibrationStatuses = [
   "not_applicable", "not_applied", "future_date", "flight_date_conflict", "flight_date_missing",
   "outside_period", "within_period_certificate_not_verified", "latest_certificate_not_verified",
 ] as const;
+
+export const performanceOutcomeNotes = {
+  nominatedFinishUnavailable: "Zvolený cílový fix není v použitelném úseku nebo k němu chybí průkazná trať.",
+  shortOfRollDistance: "Cílový fix je blíže než 50 km od začátku rozjezdu.",
+  beyondHeightLossLimit: "Výšková ztráta překračuje mez pro trať do 100 km.",
+} as const;
 
 function lineBounds(point: PointEvidence) {
   return point.kind === "recorded" ? [point.lineNumber, point.lineNumber] as const
@@ -117,7 +123,7 @@ export function evaluatePerformances(
   const landing = choices?.landingFixIndex == null ? null : requirePosition(flight, choices.landingFixIndex, "Přistání");
   const from = release?.time.elapsedSeconds ?? Infinity;
   const usableLanding = landing && (!release || landing.time.elapsedSeconds > from) ? landing : null;
-  const bound = usableLanding && (!end || usableLanding.time.elapsedSeconds <= end.time.elapsedSeconds) ? usableLanding : end;
+  const bound = firstSectionEnd(end, landing, release);
   const timedFlightFixes = flight.fixes.filter(isTimedFix);
   const to = bound?.time.elapsedSeconds ?? timedFlightFixes.at(-1)?.time.elapsedSeconds ?? -Infinity;
   const scopedPositions = positions.filter(({ time }) => time.elapsedSeconds >= from && time.elapsedSeconds <= to);
@@ -275,7 +281,7 @@ export function evaluatePerformances(
     const continuityProblem = lastProof && evidenceTo !== null
       ? continuityIssueAt(evidenceTo, lastPoint?.directionAfter?.lineNumber ?? lineBounds(lastProof)[1]) : null;
     const nominated = choices?.finishFixIndices?.[profile.id as keyof NonNullable<PerformanceSelections["finishFixIndices"]>] ?? null;
-    const blockers = [
+    const calculationBlockers = [
       ...(release === null ? ["Chybí zvolené vypnutí."] : []),
       ...(bound === null ? ["Chybí vybraný konec bezmotorového úseku."] : []),
       ...(landing && !usableLanding ? ["Přistání musí následovat po vypnutí."] : []),
@@ -283,12 +289,12 @@ export function evaluatePerformances(
       ...(release && profile.unit !== "distance" && continuitySamples[0]?.time.elapsedSeconds !== from
         ? ["Chybí použitelný údaj pro návaznost od vypnutí."] : []),
       ...(silver && rollIssue ? [rollIssue] : []),
-      ...(calibrationUse.issue ? [calibrationUse.issue] : []),
       ...(chosen?.issue ? [chosen.issue] : []),
       ...(continuityProblem && continuityProblem !== chosen?.issue ? [continuityProblem] : []),
       ...(gain && "issue" in gain && typeof gain.issue === "string" ? [gain.issue] : []),
       ...(source === "gnss_pr" && calibration ? ["Pro tento IGC je použita tlaková kalibrace. Podmínku použití GNSS z PR ověřte zvlášť."] : []),
     ];
+    const blockers = [...calculationBlockers, ...(calibrationUse.issue ? [calibrationUse.issue] : [])];
     const complete = profile.unit === "duration" ? timeDataComplete && duration.observed.complete
       : profile.unit === "height" ? timeDataComplete && gain?.complete === true
       : silver && positionDataComplete && roll !== null && rollIssue === null && bestStraight?.allScored === true;
@@ -304,10 +310,10 @@ export function evaluatePerformances(
       ...(profile.unit === "height" && !gain?.points.length ? ["Chybí použitelná dvojice nízký a pozdější vysoký bod."] : []),
       ...(profile.unit === "duration" && timed?.value === null ? ["Chybí navazující časový úsek po vypnutí."] : []),
       ...(nominated !== null && !variants.some(({ requestedFor }) => requestedFor === profile.id)
-        ? ["Zvolený cílový fix není v použitelném úseku nebo k němu chybí průkazná trať."] : []),
+        ? [performanceOutcomeNotes.nominatedFinishUnavailable] : []),
       ...(silver && chosen?.distanceFromRollM != null && chosen.distanceFromRollM < threshold
-        ? ["Cílový fix je blíže než 50 km od začátku rozjezdu."] : []),
-      ...(chosen?.score?.officialM === null && chosen.score ? ["Výšková ztráta překračuje mez pro trať do 100 km."] : []),
+        ? [performanceOutcomeNotes.shortOfRollDistance] : []),
+      ...(chosen?.score?.officialM === null && chosen.score ? [performanceOutcomeNotes.beyondHeightLossLimit] : []),
     ];
     const coverageNotes = profile.unit === "distance" ? silver
       ? ["Polohové fixy po vypnutí do konce úseku. Cíl se měří samostatně od vypnutí a od začátku rozjezdu."]
@@ -364,7 +370,7 @@ export function evaluatePerformances(
           { document: "SC3C-2024a", article: "5.1c", pdfPage: 14 },
         ]),
       ],
-      threshold, actual, difference: actual === null ? null : actual - threshold, numericalConditionMet,
+      threshold, actual, difference: actual === null ? null : actual - threshold, numericalConditionMet, calculationBlockers,
       diplomaLevelM: profile.id === "diploma" && numericalConditionMet && chosen?.issue === null && actual !== null
         ? Math.floor(actual / 250_000) * 250_000 : null,
       heightCorrectionMode: heights.settings.heightCorrectionMode,

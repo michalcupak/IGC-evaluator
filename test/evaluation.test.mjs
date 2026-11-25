@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { ConfirmedCalibration } from "../dist/calibration.js";
 import { lineCrossings, observeTurnpoint, describeTurnpoint, turnProof } from "../dist/course-zones.js";
-import { evaluateDiamondFlight } from "../dist/evaluation.js";
+import { evaluateDiamondFlight, evaluationCoreVersion } from "../dist/evaluation.js";
 import { readEvaluationArchive } from "../dist/evaluation-archive.js";
 import { withEvent } from "../dist/evaluation-events.js";
 import { runEvaluationCommand } from "../dist/evaluate-cli.js";
@@ -16,6 +16,8 @@ import { coveredDuplicatePositionEnds, interpolatedEvidence, isPositionFix } fro
 import { importIgc } from "../dist/igc.js";
 import { diamondDistance } from "../dist/m3-rules.js";
 import { pressureHeights } from "../dist/pressure.js";
+import { calculatePerformancePreview } from "../dist/performance-preview.js";
+import { performancePresentation } from "../dist/performance-presentation.js";
 
 const root = new URL("../", import.meta.url);
 const read = (path) => readFile(new URL(path, root));
@@ -149,26 +151,133 @@ const declaration = (points) => [
 const openRoute = declaration([[49, 16, "START"], [49, 16.02, "PRVNI"], [49.02, 16.02, "DRUHY"], [49.02, 16, "CIL"]]);
 const clockAt = (seconds) => new Date(Date.UTC(2025, 4, 9, 8, 0, seconds)).toISOString().slice(11, 19).replaceAll(":", "");
 
-test("návrhy rozjezdu, přistání a konce se použijí až po potvrzení", async () => {
-  const flight = await synthetic(Array.from({ length: 81 }, (_, t) =>
-    igcFix(clockAt(t), 49, 16 + Math.max(0, Math.min(48, t - 12)) * 0.0005, 400 + t)));
-  const initial = evaluateDiamondFlight(flight, input());
+test("výpočet bez kalibrace zobrazí splněné převýšení i pod rezervou 100 m", async () => {
+  const evaluated = async (gain, end) => {
+    const flight = await synthetic([igcFix("080000", 49, 16, 400), igcFix("080010", 49, 16.001, 400 + gain),
+      igcFix("080020", 49, 16.002, 400 + gain)]);
+    const selections = withEvent(withEvent(input().selections, "release", 0), "end", end);
+    return evaluateDiamondFlight(flight, input({ selections })).performances.claims.find(({ id }) => id === "silver_height");
+  };
+  for (const [gain, expected, warning] of [[960, "not_satisfied", true], [1000, "satisfied", true],
+    [1099, "satisfied", true], [1100, "satisfied", false]]) {
+    const claim = await evaluated(gain, 2);
+    assert.equal(claim.actual, gain);
+    assert.equal(claim.satisfaction, "undetermined");
+    assert.equal(claim.evidence.calibration.status, "not_applied");
+    assert.deepEqual(performancePresentation(claim), {
+      status: expected, withoutCalibration: true, calibrationRecommended: warning, missingInputs: [],
+    });
+  }
+  const blocked = await evaluated(1040, null);
+  assert.equal(blocked.numericalConditionMet, true);
+  assert.equal(performancePresentation(blocked).status, "undetermined");
+  const incomplete = await evaluated(960, null);
+  assert.equal(performancePresentation(incomplete).status, "undetermined");
+});
+
+test("starší hodnocení zobrazí výsledek průkazně krátké stříbrné vzdálenosti bez kalibrace", async () => {
+  const flight = await synthetic(Array.from({ length: 9 }, (_, index) => igcFix(clockAt(index * 5), 49, 16 + index * 0.0001)));
+  let selections = withEvent(input().selections, "rollStart", 0);
+  selections = withEvent(selections, "release", 1);
+  selections = withEvent(selections, "end", 8);
+  const { claims } = evaluateDiamondFlight(flight, input({ selections })).performances;
+  const claim = claims.find(({ id }) => id === "silver_distance");
+  const { calculationBlockers, ...legacy } = claim;
+  assert.deepEqual(calculationBlockers, []);
+  assert.equal(legacy.numericalConditionMet, false);
+  assert.equal(legacy.searchCoverage.complete, true);
+  assert.ok(legacy.reasons.includes("Cílový fix je blíže než 50 km od začátku rozjezdu."));
+  assert.equal(performancePresentation(legacy).status, "not_satisfied");
+  assert.equal(performancePresentation({ ...legacy, reasons: [...legacy.reasons, "Chybí zvolené vypnutí."] }).status, "undetermined");
+});
+
+test("náhled obsahuje statistiky a dosažení OB i bez dokončené deklarované trati", async () => {
+  const route = declaration([[49, 16, "START"], [49, 16.02, "PRVNI"], [49.02, 16.02, "DRUHY"],
+    [49.02, 16.08, "TRETI"], [49.04, 16, "CIL"]]);
+  route[0] = route[0].replace(/02$/, "03");
+  const fixes = [
+    igcFix("080000", 49, 15.998, 400), igcFix("080005", 49, 16.001, 440),
+    igcFix("080010", 49, 16.018, 500), igcFix("080015", 49, 16.019, 650),
+    igcFix("080020", 49, 16.020, 850), igcFix("080025", 49.001, 16.018, 900),
+  ];
+  const flight = await synthetic(fixes, [...route, "LLXV::SOARINGBEGIN:1,20250509080000"]);
+  const result = evaluateDiamondFlight(flight, input({ coreVersion: evaluationCoreVersion,
+    selections: { ...input().selections, distanceOrigin: { kind: "release" } } }));
+  const preview = calculatePerformancePreview(flight, result, null);
+  assert.equal(result.statistics.gain, null);
+  assert.equal(preview.statistics.gain.gainM, 500);
+  assert.ok(preview.statistics.farthest.candidates[0]);
+  assert.equal(preview.course.selected, null);
+  assert.equal(preview.course.incompleteObservations.length, 3);
+  assert.ok(preview.course.incompleteObservations[0].firstCylinderEntry);
+  assert.equal(preview.course.incompleteObservations[1].firstCylinderEntry, null);
+});
+
+test("zvolené přistání omezí statistiku i dosažení OB po potvrzení", async () => {
+  const fixes = [
+    igcFix("080000", 49, 15.998, 400), igcFix("080005", 49, 16.001, 400), igcFix("080010", 49, 16.003, 450),
+    igcFix("080020", 49, 16.005, 500), igcFix("080025", 49, 16.019, 900), igcFix("080030", 49, 16.02, 1500),
+  ];
+  const flight = await synthetic(fixes, openRoute);
+  const selections = withEvent(withEvent({ ...input().selections, distanceOrigin: { kind: "release" } }, "release", 1), "landing", 3);
+  const result = evaluateDiamondFlight(flight, input({ selections, coreVersion: evaluationCoreVersion }));
+  assert.ok(calculatePerformancePreview(flight, result, null) === null);
+  assert.equal(result.statistics.gain.gainM, 100);
+  assert.equal(result.statistics.farthest.candidates[0].clockUtc, "08:00:20");
+  assert.equal(result.claims[0].course.incompleteObservations[0].firstCylinderEntry, null);
+});
+
+function approachTrack({ sound = true, height = true, gap = false, secondRelease = false,
+  speedScale = 1, conflictingSecond, reverseConflict = false, taxi = false, twoApproaches = false, cadence = 1 } = {}) {
+  let distance = 0;
+  const length = twoApproaches ? 166 : cadence > 1 ? 111 : taxi ? 90 : 81;
+  const release = cadence > 1 ? 2 * cadence : 24;
+  return synthetic(Array.from({ length }, (_, elapsed) => {
+    const t = twoApproaches ? elapsed % 85 : elapsed;
+    const speed = t <= 12 ? 0 : Math.max(0, 25 - Math.max(0, t - 49) * 2.1);
+    distance += taxi && t >= 64 && t <= 73 ? 5 : speedScale * speed;
+    if (elapsed % cadence !== 0) return [];
+    const pressure = t < 20 ? 399 : t <= 35 ? 455 : Math.max(400, 455 - (t - 35) * 4);
+    const noise = t >= 51 && t <= (cadence > 1 ? 78 : 55) ? "290" : "004";
+    const lon = 16 + distance / 73_100;
+    const fix = igcFix(clockAt(elapsed), 49, lon, height ? pressure : null, gap && t === 53 ? "V" : "A") + noise;
+    if (t !== conflictingSecond) return [fix];
+    const conflict = igcFix(clockAt(elapsed), 49, lon, 500) + "004";
+    return reverseConflict ? [conflict, fix] : [fix, conflict];
+  }).flat(), [...(sound ? ["I013638ENL"] : []), "LLXV::SOARINGBEGIN:1,20250509" + clockAt(release),
+    ...(secondRelease ? ["LLXV::SOARINGBEGIN:2,20250509080040"] : [])]);
+}
+
+test("návrhy vstupují do předběžného výpočtu a hodnocení až po potvrzení", async () => {
+  const flight = await approachTrack();
+  const options = input({ coreVersion: evaluationCoreVersion });
+  const initial = evaluateDiamondFlight(flight, options);
   const indices = (kind) => initial.eventProposals[kind].map(({ evidence }) => evidence.fixIndex);
   assert.deepEqual(indices("rollStart"), [12]);
-  assert.deepEqual(indices("landing"), [60]);
-  assert.deepEqual(indices("end"), [60, 80]);
+  assert.deepEqual(indices("landing"), [51]);
+  assert.deepEqual(indices("end"), [51, 80]);
+  assert.match(initial.eventProposals.landing[0].note, /ENL/);
+  assert.equal(initial.release.selected, null);
   assert.equal(initial.performances.rollStart, null);
   assert.equal(initial.performances.landing, null);
   assert.equal(initial.end, null);
+  const preview = calculatePerformancePreview(flight, initial, null);
+  assert.deepEqual(preview.assumptions.map(({ kind, evidence }) => [kind, evidence.fixIndex]),
+    [["rollStart", 12], ["release", 24], ["landing", 51]]);
+  assert.equal(preview.results.claims.find(({ id }) => id === "silver_duration").actual, 27);
+  assert.equal(initial.performances.claims.find(({ id }) => id === "silver_duration").actual, null);
+  assert.equal(readEvaluationArchive(JSON.stringify(initial), flight.sha256).preview, undefined);
 
   const selections = withEvent(withEvent(withEvent(initial.selections, "rollStart", 12, "confirmed"),
-    "landing", 60, "confirmed"), "end", 60, "confirmed");
-  const updated = evaluateDiamondFlight(flight, input({ previous: initial, selections }));
+    "landing", 51, "confirmed"), "end", 51, "confirmed");
+  const updated = evaluateDiamondFlight(flight, { ...options, previous: initial,
+    selections: withEvent(selections, "release", 24, "confirmed") });
   assert.equal(updated.performances.rollStart.fixIndex, 12);
-  assert.equal(updated.performances.landing.fixIndex, 60);
+  assert.equal(updated.performances.landing.fixIndex, 51);
   assert.equal(updated.end.status, "confirmed");
+  assert.equal(calculatePerformancePreview(flight, updated, null), null);
   assert.deepEqual(readEvaluationArchive(JSON.stringify(updated), flight.sha256).selections.confirmedEvents,
-    { rollStart: 12, landing: 60, end: 60 });
+    { rollStart: 12, landing: 51, end: 51 });
   const outsideProposal = withEvent(initial.selections, "rollStart", 13, "confirmed");
   assert.throws(() => evaluateDiamondFlight(flight, input({ selections: outsideProposal })), /z návrhů události/);
   const movedRelease = evaluateDiamondFlight(flight, input({
@@ -179,6 +288,95 @@ test("návrhy rozjezdu, přistání a konce se použijí až po potvrzení", asy
   const wrong = { ...updated, selections: { ...updated.selections, confirmedEvents: { rollStart: 60 } } };
   assert.throws(() => readEvaluationArchive(JSON.stringify(wrong), flight.sha256), /potvrzení uložené události/);
   assert.equal(withEvent(selections, "rollStart", 13).confirmedEvents.rollStart, undefined);
+});
+
+test("přistání lze odhadnout bez ENL, výpadek před zastavením se nepřemostí", async () => {
+  for (const height of [true, false]) {
+    const flight = await approachTrack({ sound: false, height });
+    const result = evaluateDiamondFlight(flight, input());
+    const [landing] = result.eventProposals.landing;
+    assert.ok(landing.evidence.fixIndex >= 49 && landing.evidence.fixIndex < 55);
+    assert.match(landing.note, height ? /ustálené tlakové výšky/ : /Chybí srovnatelná tlaková výška/);
+    const laterRelease = evaluateDiamondFlight(flight, input({
+      selections: withEvent(result.selections, "release", 60),
+    }));
+    assert.deepEqual(laterRelease.eventProposals.landing, []);
+  }
+  const interrupted = evaluateDiamondFlight(await approachTrack({ gap: true }), input());
+  assert.deepEqual(interrupted.eventProposals.landing, []);
+});
+
+test("ENL pomůže bez tlaku a nižší rychlost vůči zemi nevyloučí doložené přistání", async () => {
+  const noPressure = evaluateDiamondFlight(await approachTrack({ height: false }), input());
+  const candidate = noPressure.eventProposals.landing[0];
+  assert.equal(candidate.evidence.fixIndex, 51);
+  assert.match(candidate.note, /ENL.*Chybí srovnatelná tlaková výška/);
+
+  const headwind = evaluateDiamondFlight(await approachTrack({ speedScale: 0.35 }), input());
+  assert.ok(headwind.eventProposals.landing[0].evidence.fixIndex < 59);
+});
+
+test("pořadí rozporných tlaků a ENL ve stejné sekundě nemění navržený čas dotyku", async () => {
+  const options = { conflictingSecond: 51 };
+  const proposal = async (reverseConflict) =>
+    evaluateDiamondFlight(await approachTrack({ ...options, reverseConflict }), input()).eventProposals.landing[0];
+  const [forward, reverse] = await Promise.all([proposal(false), proposal(true)]);
+  assert.equal(forward.evidence.elapsedSeconds, reverse.evidence.elapsedSeconds);
+  assert.equal(forward.note, reverse.note);
+  assert.notEqual(forward.evidence.clockUtc, "08:00:51");
+});
+
+test("návrh vypnutí respektuje zvolený rozjezd a konec", async () => {
+  const flight = await approachTrack({ secondRelease: true });
+  const options = input({ coreVersion: evaluationCoreVersion });
+  const rollSelected = withEvent(options.selections, "rollStart", 30);
+  const previewFor = (selections) => calculatePerformancePreview(flight, evaluateDiamondFlight(flight, { ...options, selections }), null);
+  assert.equal(previewFor(rollSelected).assumptions.find(({ kind }) => kind === "release").evidence.fixIndex, 40);
+  const fallback = previewFor(withEvent(rollSelected, "end", 39)).assumptions.find(({ kind }) => kind === "release");
+  assert.ok(fallback.evidence.fixIndex > 30 && fallback.evidence.fixIndex < 39);
+  assert.ok(previewFor(withEvent(rollSelected, "end", 31)) === null);
+});
+
+test("krátké zpomalení a další pojíždění před stáním neposune navržený dotyk", async () => {
+  const flight = await approachTrack({ taxi: true });
+  const result = evaluateDiamondFlight(flight, input());
+  assert.deepEqual(result.eventProposals.landing.map(({ evidence }) => evidence.clockUtc), ["08:00:51"]);
+});
+
+test("pravidelná pomalejší kadence zachová návrh přistání", async () => {
+  for (const cadence of [10, 12, 15]) {
+    const flight = await approachTrack({ cadence });
+    const result = evaluateDiamondFlight(flight, input());
+    const [landing] = result.eventProposals.landing;
+    assert.ok(landing?.evidence.elapsedSeconds >= 49 && landing.evidence.elapsedSeconds <= 65,
+      "kadence " + cadence + " s, návrh " + landing?.evidence.clockUtc);
+  }
+});
+
+test("zpomalování přerušené návratem na přibližovací rychlost neoznačí dotyk", async () => {
+  let distance = 0;
+  const fixes = Array.from({ length: 101 }, (_, t) => {
+    const approaching = t >= 40 && t <= 51 ? 20 : 25;
+    distance += t < 13 ? 0 : t >= 65 ? Math.max(0, 25 - (t - 64) * 2.1) : approaching;
+    const pressure = t < 20 ? 400 : t < 40 ? 460 : t < 65 ? 408 : 400;
+    const noise = t >= 65 && t <= 70 ? "290" : "004";
+    return igcFix(clockAt(t), 49, 16 + distance / 73_100, pressure) + noise;
+  });
+  const flight = await synthetic(fixes, ["I013638ENL", "LLXV::SOARINGBEGIN:1,20250509080024"]);
+  const result = evaluateDiamondFlight(flight, input());
+  assert.deepEqual(result.eventProposals.landing.map(({ evidence }) => evidence.clockUtc), ["08:01:05"]);
+});
+
+test("po výběru druhého přistání předběžný výpočet nepoužije první dotyk", async () => {
+  const flight = await approachTrack({ twoApproaches: true });
+  const inputChoices = input({ coreVersion: evaluationCoreVersion });
+  const selections = withEvent(withEvent(withEvent(inputChoices.selections, "rollStart", 12),
+    "release", 24), "landing", 136);
+  const result = evaluateDiamondFlight(flight, { ...inputChoices, selections });
+  assert.deepEqual(result.eventProposals.landing.map(({ evidence }) => evidence.clockUtc), ["08:00:51", "08:02:16"]);
+  assert.equal(result.eventProposals.end[0].evidence.clockUtc, "08:02:16");
+  assert.ok(calculatePerformancePreview(flight, result, null) === null);
+  assert.equal(result.performances.claims.find(({ id }) => id === "silver_duration").actual, 112);
 });
 
 test("údaje fixu používají uplynulý čas, zvolenou výšku a souvislé okno 60 sekund", async () => {

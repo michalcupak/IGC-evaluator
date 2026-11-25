@@ -155,9 +155,12 @@ export async function exportEvaluationWorkbook(input: ExportInput) {
   const landing = readEventFix(flight, inputs.landing);
   const releaseFix = sourceFix(flight, release.evidence);
   if (takeoff.elapsedSeconds >= releaseFix.elapsedSeconds) throw new Error("Začátek rozjezdu musí předcházet vypnutí.");
+  const scope = evaluation.statistics.scope;
+  const endTime = scope?.end === "selected_end" && typeof scope.toElapsedSeconds === "number" && Number.isFinite(scope.toElapsedSeconds)
+    ? scope.toElapsedSeconds : evaluation.end?.evidence.elapsedSeconds;
   if (landing.elapsedSeconds < selected.finish.evidence.elapsedSeconds ||
       landing.elapsedSeconds < gain.selected.high.elapsedSeconds ||
-      (evaluation.end && landing.elapsedSeconds < evaluation.end.evidence.elapsedSeconds)) {
+      (endTime !== undefined && landing.elapsedSeconds < endTime)) {
     throw new Error("Přistání musí následovat po cíli, převýšení a konci hodnoceného úseku.");
   }
   if (selected.finish.directionAfter && landing.elapsedSeconds < selected.finish.directionAfter.elapsedSeconds) {

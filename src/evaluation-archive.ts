@@ -215,7 +215,8 @@ function validatePerformances(value: unknown, landingFixIndex: unknown, rollStar
         !finite(claim.threshold) || !optionalNumber(claim.actual) || !optionalNumber(claim.difference) ||
         !optionalNumber(claim.diplomaLevelM) || typeof claim.satisfaction !== "string" ||
         !["satisfied", "not_satisfied", "undetermined", "unsupported"].includes(claim.satisfaction) ||
-        !stringArray(claim.reasons) || !performancePoints(claim.points) ||
+        !stringArray(claim.reasons) || (claim.calculationBlockers !== undefined && !stringArray(claim.calculationBlockers)) ||
+        !performancePoints(claim.points) ||
         !Array.isArray(claim.measurementAlternatives) || !claim.measurementAlternatives.every((entry) => {
           const alternative = object(entry);
           return finite(alternative.value) && optionalText(alternative.issue) && performancePoints(alternative.points);

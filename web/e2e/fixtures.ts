@@ -8,14 +8,19 @@ export async function blockMapServices(context: BrowserContext) {
 }
 
 export function eventRow(page: Page, name: string) {
-  return page.locator(".event-table tbody tr").filter({
+  return page.locator(".event-group > tr:first-child").filter({
     has: page.getByRole("rowheader", { name, exact: true }),
   });
 }
 
 export async function openEventProposals(page: Page, name: string) {
-  const details = eventRow(page, name).locator(".event-actions > details");
-  if ((await details.getAttribute("open")) === null) await details.locator(":scope > summary").click();
+  const toggle = eventRow(page, name).getByRole("button", { name: /^Návrhy/ });
+  if (await toggle.getAttribute("aria-expanded") !== "true") await toggle.click();
+}
+
+export async function openMarkEvent(page: Page) {
+  const button = page.getByRole("button", { name: "Označit událost", exact: true });
+  if (await button.getAttribute("aria-expanded") !== "true") await button.click();
 }
 
 export const test = base.extend<{ localMapServices: void }>({

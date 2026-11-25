@@ -1,5 +1,69 @@
-import { eventRow, expect, openEventProposals, test } from "./fixtures.js";
+import { eventRow, expect, openEventProposals, openMarkEvent, test } from "./fixtures.js";
 import { readFile } from "node:fs/promises";
+
+test("hlavní výpočet má překryv a dobíhající náhled vlastní stav karet", async ({ page }) => {
+  await page.addInitScript(() => {
+    const NativeWorker = window.Worker;
+    window.Worker = class extends NativeWorker {
+      override postMessage(message: unknown, transfer?: Transferable[]) {
+        const kind = (message as { kind: string }).kind;
+        if (kind === "evaluate" || kind === "preview") {
+          document.documentElement.setAttribute("data-held-" + kind, "");
+          window.addEventListener("continue-" + kind, () => {
+            document.documentElement.removeAttribute("data-held-" + kind);
+            super.postMessage(message, transfer ?? []);
+          }, { once: true });
+        } else super.postMessage(message, transfer ?? []);
+      }
+    };
+  });
+  await page.goto("/");
+  const chooser = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: "Vybrat IGC", exact: true }).click();
+  const source = ["ALXVFAP", "HFDTE090525", "B0800004900000N01600000EA0040000800",
+    "B0800104900000N01600010EA0040500800", "B0800504900000N01600050EA0042000800",
+    "B0801404900000N01600100EA0043000800"].join("\r\n");
+  await (await chooser).setFiles({ name: "casova-osa.igc", mimeType: "application/octet-stream", buffer: Buffer.from(source) });
+  const dialog = page.getByRole("dialog", { name: "Zpracování letu" });
+  const continueWork = async (kind: "evaluate" | "preview") => {
+    await expect(page.locator("html[data-held-" + kind + "]")).toHaveCount(1);
+    await page.evaluate((name) => window.dispatchEvent(new Event("continue-" + name)), kind);
+  };
+  await expect(dialog).toContainText("Načítám a analyzuji IGC");
+  expect(await dialog.evaluate((element) => getComputedStyle(element, "::backdrop").backdropFilter)).toBe("blur(4px)");
+  await continueWork("evaluate");
+  await expect(dialog).toHaveCount(0);
+  const events = page.getByRole("region", { name: "Události", exact: true });
+  const performances = page.getByRole("region", { name: "Přehled výkonů" });
+  await expect(events.getByText("Dopočítávám události…")).toBeVisible();
+  await expect(performances.getByText("Dopočítávám předběžné výkony…")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Uložit hodnocení" })).toBeEnabled();
+  await continueWork("preview");
+  await expect(events.getByText("Dopočítávám události…")).toHaveCount(0);
+  await expect(performances.getByText("Dopočítávám předběžné výkony…")).toHaveCount(0);
+
+  const timeline = page.getByRole("slider", { name: "Časová osa celého letu" });
+  await timeline.press("ArrowRight");
+  await expect(timeline).toHaveAttribute("aria-description", /Vybraný čas 08:00:10 UTC/);
+  await expect(timeline.locator(".timeline-fix")).toHaveAttribute("style", /left: 10%/);
+  const mark = page.getByRole("button", { name: "Označit událost" });
+  await mark.press("Enter");
+  await expect(mark).toHaveAttribute("aria-expanded", "true");
+  await mark.press("Escape");
+  await expect(mark).toHaveAttribute("aria-expanded", "false");
+  await openMarkEvent(page);
+  await page.getByRole("button", { name: "Nastavit vypnutí", exact: true }).click();
+  await expect(dialog).toContainText("Přepočítávám let");
+  await continueWork("evaluate");
+  await expect(dialog).toHaveCount(0);
+  await expect(events.getByText("Dopočítávám události…")).toBeVisible();
+  await expect(mark).toBeFocused();
+  await page.keyboard.press("ArrowRight");
+  await expect(timeline).toHaveAttribute("aria-valuetext", "08:00:50 UTC");
+  await continueWork("preview");
+  await expect(events.getByText("Dopočítávám události…")).toHaveCount(0);
+  await expect(performances).toContainText("Předběžný výsledek");
+});
 
 test("přehled výkonů propojuje fixy s barogramem a obnovuje volby z JSON", async ({ page }) => {
   await page.goto("/");
@@ -14,25 +78,53 @@ test("přehled výkonů propojuje fixy s barogramem a obnovuje volby z JSON", as
   const panel = page.getByRole("region", { name: "Přehled výkonů" });
   const silver = panel.getByRole("row").filter({ hasText: "Stříbrná vzdálenost" });
   const height = panel.getByRole("row").filter({ hasText: "Stříbrné převýšení" });
-  await expect(silver).toContainText("Nerozhodnuto");
+  await expect(panel.getByRole("columnheader").nth(1)).toHaveText("Stav");
+  await expect(panel.getByRole("status")).toContainText("Předběžný výsledek");
+  await expect(panel.getByRole("status")).toContainText("Vypnutí 08:59:02 UTC");
+  await expect(eventRow(page, "Přistání")).toHaveClass(/proposed/);
+  await expect(silver.getByRole("cell").nth(2)).toHaveText(/162,65 km/);
+  await expect(silver).not.toContainText(/Předběžně/);
+  await expect(panel.getByRole("button", { name: "Vytrvalost · 5 hodin", exact: true })).toHaveCount(1);
+  await expect(eventRow(page, "Převýšení · dolní bod")).toHaveClass(/proposed/);
+  await expect(page.locator(".event-table").getByRole("button", { name: /^OB [12]/ })).toHaveCount(2);
+  const initialDownload = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Uložit hodnocení", exact: true }).click();
+  const initial = JSON.parse(String(await readFile((await (await initialDownload).path())!)));
+  expect(initial.preview).toBeUndefined();
+  expect(initial.selections.release).toBeNull();
+  expect(initial.eventProposals.landing[0].evidence.clockUtc).toBe("15:23:09");
+  expect(initial.performances.claims.find(({ id }: { id: string }) => id === "silver_distance").actual).toBeNull();
+  await page.getByRole("button", { name: "Stáhnout XLSX" }).click();
+  await expect(page.getByRole("alert")).toContainText("Zvolte zaznamenané fixy začátku rozjezdu a přistání.");
+  await expect(page.getByLabel("Index fixu · Přistání")).toHaveValue("");
+
+  await openMarkEvent(page);
   await page.getByRole("button", { name: "Začátek rozjezdu zde", exact: true }).click();
   await expect(eventRow(page, "Začátek rozjezdu")).toContainText("Ruční volba");
   await expect(page.getByLabel("Index fixu · Vzlet")).toHaveValue("0");
+  await expect(eventRow(page, "Začátek rozjezdu").getByRole("button", { name: "Zrušit volbu · Začátek rozjezdu" }))
+    .toHaveAttribute("title", "Zrušit volbu");
   await openEventProposals(page, "Vypnutí");
   const logger = page.locator(".candidate").filter({ hasText: "Začátek bezmotorového letu z loggeru" });
   await logger.getByRole("button", { name: "Potvrdit", exact: true }).click();
-  await expect(height).toContainText("Číselný limit dosažen ve výpočtu.");
-  await logger.getByRole("button", { name: /08:59:02/ }).click();
-  const releaseIndex = await page.getByRole("slider", { name: "Posun po fixech" }).inputValue();
+  await expect(page.getByRole("dialog", { name: "Zpracování letu" })).toBeHidden({ timeout: 12_000 });
+  await expect(eventRow(page, "Vypnutí")).toContainText("Potvrzeno");
+  await eventRow(page, "Vypnutí").getByRole("button", { name: "Vypnutí", exact: true }).click();
+  const releaseIndex = (await page.getByRole("slider", { name: "Časová osa celého letu" }).getAttribute("aria-valuenow"))!;
   const rollInput = page.getByLabel("Index fixu · Vzlet");
   await rollInput.fill(releaseIndex);
   await page.getByRole("button", { name: "Použít indexy" }).click();
   await expect(page.getByRole("alert")).toContainText("Začátek rozjezdu musí předcházet vypnutí.");
   await expect(rollInput).toHaveValue("0");
-  await height.getByText("Stříbrné převýšení", { exact: true }).click();
-  await height.getByRole("button", { name: /Dolní bod převýšení/ }).click();
+  const toggle = height.getByRole("button", { name: "Stříbrné převýšení" });
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  const details = panel.locator(".performance-expanded").filter({ hasText: "Dolní bod převýšení" });
+  await expect(details.getByRole("cell")).toHaveAttribute("colspan", "6");
+  await expect(details).toContainText("Původní tlakové výšky");
+  await details.getByRole("button", { name: /Dolní bod převýšení/ }).click();
   await expect(page.locator(".profile-panel")).toContainText("Přiblížený úsek");
-  await expect(page.locator(".fix-panel")).toContainText("Zaznamenaný fix");
+  await expect(page.locator(".profile-point")).toContainText("Zaznamenaný fix");
 
   const downloading = page.waitForEvent("download");
   await page.getByRole("button", { name: "Uložit hodnocení", exact: true }).click();
@@ -91,21 +183,29 @@ test("časovaný tlakový fix lze vybrat jako konec úseku", async ({ page }) =>
   const track = ["ALXVFAP", "HFDTE090525", "HFFTYFRTYPE:LXNAV,LX9050PF",
     "B0800004900000N01600000EA0040000800",
     "B0800304900000N01600000EV00410     ",
-    "B0801004900000N01600000EV00420     ",
+    "B0801004900000N01600000EV01450     ",
     "B0801304900000N01600000EA0043000800"];
   await (await chooser).setFiles({ name: "tlakovy-konec.igc", mimeType: "application/octet-stream", buffer: Buffer.from(track.join("\r\n")) });
+  await expect(eventRow(page, "Přistání")).toHaveClass(/missing/);
+  await expect(page.locator(".calculation-input-missing[role=status]")).toContainText("použitelné vypnutí");
+  await openMarkEvent(page);
   await page.getByRole("button", { name: "Nastavit vypnutí", exact: true }).click();
   await expect(page.locator(".event-table")).toContainText("Vypnutí");
-  const slider = page.getByRole("slider", { name: "Posun po fixech" });
+  const slider = page.getByRole("slider", { name: "Časová osa celého letu" });
   await slider.press("End");
   await slider.press("ArrowLeft");
-  await expect(page.locator(".fix-heading")).toContainText("08:01:00");
+  await expect(page.locator(".profile-readout")).toContainText("08:01:00");
+  await openMarkEvent(page);
   await expect(page.getByRole("button", { name: "Přistání zde", exact: true })).toBeDisabled();
   await page.getByRole("button", { name: "Konec úseku zde", exact: true }).click();
   const end = page.locator(".event-table").getByRole("row").filter({ hasText: "Konec úseku" });
   await expect(end).toContainText("08:01:00");
-  await expect(page.getByRole("row").filter({ hasText: "Stříbrná vytrvalost" })
+  await expect(page.getByRole("row").filter({ hasText: "Vytrvalost · 5 hodin" })
     .getByRole("cell", { name: "0:01:00", exact: true })).toBeVisible();
+  const height = page.locator(".performance-heading").filter({ hasText: "Stříbrné převýšení" });
+  await expect(height.locator(".claim-badge.satisfied")).toHaveText("Výpočtem splněno");
+  await expect(height.locator(".claim-badge.badge-outline")).toHaveText("bez kalibrace");
+  await expect(height.getByText("Velmi doporučujeme doplnit kalibraci.", { exact: true })).toBeVisible();
 
   const landingInput = page.getByLabel("Index fixu · Přistání");
   const apply = page.getByRole("button", { name: "Použít indexy" });

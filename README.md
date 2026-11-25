@@ -84,7 +84,7 @@ Mapování, podmínky přenosu a postup kontroly po úplném přepočtu v Micros
 
 ## Přehled výkonů v M6
 
-V části **Události** ověřte a potvrďte návrhy začátku rozjezdu, vypnutí, konce bezmotorového úseku a přistání. Ruční volby jsou pod kartou **Vybraný bod**. Konec úseku lze zvolit i v časovaném tlakovém fixu bez platné polohy. Pokud zadáte konec úseku i přistání, přehled skončí u dřívějšího z nich.
+V části **Události** ověřte a potvrďte návrhy začátku rozjezdu, vypnutí, konce bezmotorového úseku a přistání. Ruční volby jsou v nabídce **Označit událost** v záhlaví mapy. Konec úseku lze zvolit i v časovaném tlakovém fixu bez platné polohy. Pokud zadáte konec úseku i přistání, přehled skončí u dřívějšího z nich.
 
 Rozbalením nároku zobrazíte jeho varianty, výpočet a stav dokladů. Kliknutí na bod přiblíží mapu a barogram k příslušnému fixu nebo interpolovanému průletu. Rozsah hledání uvádí, které varianty byly zkoumány. Excel dál používá variantu se dvěma OB a dvěma páskami z panelu **Hodnocená trať**.
 

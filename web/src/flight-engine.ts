@@ -1,5 +1,7 @@
+import type { CalibrationRecord } from "../../src/calibration-record.js";
 import type { EvaluationSnapshot } from "../../src/evaluation.js";
 import type { EvaluationWorkbook } from "../../src/excel-evaluation.js";
+import type { PerformancePreview } from "../../src/performance-preview.js";
 import type { FlightData, Recalculation, Reply, Request, Response, WorkbookRequest } from "./flight-worker.js";
 
 export class FlightEngine {
@@ -13,6 +15,10 @@ export class FlightEngine {
 
   async evaluate(input: Recalculation): Promise<EvaluationSnapshot> {
     return await this.request({ kind: "evaluate", input }) as EvaluationSnapshot;
+  }
+
+  async preview(result: EvaluationSnapshot, calibration: CalibrationRecord | null): Promise<PerformancePreview | null> {
+    return await this.request({ kind: "preview", result, calibration }) as PerformancePreview | null;
   }
 
   async workbook(input: WorkbookRequest): Promise<EvaluationWorkbook> {

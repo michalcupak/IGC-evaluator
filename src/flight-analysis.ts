@@ -96,6 +96,11 @@ export function requireTimedFix(flight: ImportedIgc, index: number, meaning: str
   return fix;
 }
 
+export function firstSectionEnd(end: TimedFix | null, landing: PositionFix | null, release: PositionFix | null) {
+  if (!landing || (release && landing.time.elapsedSeconds <= release.time.elapsedSeconds)) return end;
+  return !end || landing.time.elapsedSeconds <= end.time.elapsedSeconds ? landing : end;
+}
+
 type Sample = { fix: TimedFix; heightM: number };
 
 function extrema(samples: readonly Sample[], heights: Heights) {

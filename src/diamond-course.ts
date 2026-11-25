@@ -1,5 +1,6 @@
 import {
-  courseFrames, describeTurnpoint, lineCrossings, observeTurnpoint, turnProof, type TurnObservation, type TurnProof,
+  courseFrames, describeTurnpoint, distanceCourseFrames, lineCrossings, observeTurnpoint, turnProof,
+  type TurnObservation, type TurnProof,
 } from "./course-zones.js";
 import type { PositionGapTimes } from "./flight-analysis.js";
 import { coveredDuplicatePositionEnds, type Heights, type PositionFix, type TimedFix } from "./flight-evidence.js";
@@ -32,6 +33,21 @@ function preferSectors(turns: readonly [TurnObservation, TurnObservation], start
   return first ?? second ?? pairInOrder(turns, start, finish);
 }
 
+function observeIncompleteCourse(flight: ImportedIgc, positions: readonly PositionFix[], heights: Heights,
+  route: NonNullable<ImportedIgc["originalDeclaration"]>["route"],
+  release: PositionFix | null, end: TimedFix | null, gapTimes: PositionGapTimes,
+) {
+  if (!release) return [];
+  const covered = coveredDuplicatePositionEnds(positions, flight.fixes);
+  const until = end?.time.elapsedSeconds ?? positions.at(-1)?.time.elapsedSeconds ?? release.time.elapsedSeconds;
+  return route.slice(1, -1).map(({ coordinates }, index) => {
+    const local = distanceCourseFrames(route.slice(index, index + 3).map((point) => point.coordinates))?.turns[0];
+    const frame = local ?? { center: coordinates, forwardAzimuthDeg: 0, sectorAvailable: false };
+    return describeTurnpoint(observeTurnpoint(positions, frame, gapTimes, undefined, covered),
+      release.time.elapsedSeconds, until, null, heights);
+  });
+}
+
 export function searchDiamondCourse(
   flight: ImportedIgc, positions: readonly PositionFix[], heights: Heights, selection: CourseSelection,
   release: PositionFix | null, end: TimedFix | null, gapTimes: PositionGapTimes,
@@ -42,14 +58,18 @@ export function searchDiamondCourse(
     return { status: "declaration_required", reason: "missing_or_unusable_declaration", selected: null, courseM: null } as const;
   }
   if (original.length !== 4) {
-    return { status: "unsupported", reason: "requires_two_declared_turnpoints_and_lines", selected: null, courseM: null } as const;
+    return { status: "unsupported", reason: "requires_two_declared_turnpoints_and_lines", route: original,
+      selected: null, courseM: null,
+      incompleteObservations: observeIncompleteCourse(flight, positions, heights, original, release, end, gapTimes) } as const;
   }
   if ((firstIndex !== 1 && firstIndex !== 2) || (secondIndex !== 1 && secondIndex !== 2) || firstIndex === secondIndex) {
     throw new Error("Pořadí musí být 1,2 nebo 2,1 podle původní deklarace.");
   }
   const route = [original[0]!, original[firstIndex]!, original[secondIndex]!, original[3]!] as const;
   const frames = courseFrames([route[0].coordinates, route[1].coordinates, route[2].coordinates, route[3].coordinates]);
-  if (!frames) return { status: "unsupported", reason: "degenerate_leg_or_sector", route, selected: null, courseM: null } as const;
+  if (!frames) return { status: "unsupported", reason: "degenerate_leg_or_sector", route, turnpointOrder: selection.turnpointOrder,
+    selected: null, courseM: null,
+    incompleteObservations: observeIncompleteCourse(flight, positions, heights, route, release, end, gapTimes) } as const;
 
   const coveredDuplicateEnds = coveredDuplicatePositionEnds(positions, flight.fixes);
   const starts = lineCrossings(positions, frames.start, "start", heights, gapTimes, undefined, coveredDuplicateEnds);

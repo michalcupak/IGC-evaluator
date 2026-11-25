@@ -4,6 +4,7 @@ import { evaluateDiamondFlight, evaluationCoreVersion,
 import type { EvaluationWorkbook } from "../../src/excel-evaluation.js";
 import type { ExcelInputs } from "../../src/excel-fields.js";
 import { importIgc, type ImportedIgc } from "../../src/igc.js";
+import { calculatePerformancePreview, type PerformancePreview } from "../../src/performance-preview.js";
 
 export type FlightData = Pick<ImportedIgc, "fixes" | "recorder" | "gliderId" | "flightDate" | "sha256" |
   "originalDeclaration" | "diagnostics" | "headers" | "extensionDefinitions">;
@@ -24,8 +25,9 @@ export interface WorkbookRequest {
 }
 
 export type Request = { kind: "import"; bytes: ArrayBuffer } | { kind: "evaluate"; input: Recalculation }
+  | { kind: "preview"; result: EvaluationSnapshot; calibration: CalibrationRecord | null }
   | { kind: "workbook"; input: WorkbookRequest };
-export type Response = FlightData | EvaluationSnapshot | EvaluationWorkbook;
+export type Response = FlightData | EvaluationSnapshot | PerformancePreview | null | EvaluationWorkbook;
 export type Reply = { id: number; data: Response } | { id: number; error: string };
 
 let flight: ImportedIgc | undefined;
@@ -65,6 +67,11 @@ worker.onmessage = async ({ data: request }) => {
       return;
     }
     if (!flight) throw new Error("Nejprve načtěte původní let.");
+    if (request.kind === "preview") {
+      const calibration = request.calibration ? calibrationFromRecord(request.calibration) : null;
+      worker.postMessage({ id: request.id, data: calculatePerformancePreview(flight, request.result, calibration) });
+      return;
+    }
     if (request.kind === "workbook") {
       const { calibration, ...input } = request.input;
       const [{ exportEvaluationWorkbook }, bundle] = await Promise.all([
@@ -77,12 +84,13 @@ worker.onmessage = async ({ data: request }) => {
       return;
     }
     const { calibration, ...input } = request.input;
-    const heightSelection = calibration ? {
+    const applied = calibration ? calibrationFromRecord(calibration) : null;
+    const heightSelection = applied ? {
       heightCorrectionMode: "pressure_calibrated" as const,
-      calibration: calibrationFromRecord(calibration),
+      calibration: applied,
     } : undefined;
-    worker.postMessage({ id: request.id, data: evaluateDiamondFlight(flight, { ...input, heightSelection,
-      coreVersion: evaluationCoreVersion }) });
+    const result = evaluateDiamondFlight(flight, { ...input, heightSelection, coreVersion: evaluationCoreVersion });
+    worker.postMessage({ id: request.id, data: result });
   } catch (error) {
     worker.postMessage({ id: request.id, error: error instanceof Error ? error.message : String(error) });
   }

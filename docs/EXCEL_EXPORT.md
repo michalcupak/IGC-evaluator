@@ -54,6 +54,8 @@ Exportér používá seznam konkrétních vstupů a identifikovanou verzi šablo
 | 48 | Nízký bod pro převýšení |
 | 53 | Vysoký bod pro převýšení |
 
+Pokud má vyhodnocený úsek zvolenou koncovou hranici, čas přistání v řádku 43 musí být shodný s touto hranicí nebo pozdější. Hodnocení se zvoleným přistáním a koncem úseku používá dřívější z obou bodů. Export kontroluje také návaznost na důkaz cílového průletu a převýšení.
+
 Zelené `Casy!L[r]` standardně obsahují kalibrační vzorce. V `pressure_calibrated` je zachovat kromě přesně vymezených výjimek L13/L38 níže. V `pressure_raw` platí nová výslovná výjimka pro všech jedenáct uvedených řádků L; jiné buňky tím nejsou povoleny. Tato změna vyžaduje samostatné nové `exportMappingVersion` oproti původnímu mapování pouze s výjimkami L13/L38. Zelené `Vyhodnoceni!F17` obsahuje pomocný vzorec `=F15+F16` a není napojeno na hlavní délku trati; zachovat jej. Exportér nemá přepisovat libovolnou zelenou buňku. Pomocné kalibrační testy `M4:M12` a `M31:M33` nepatří do běžného exportu.
 
 První profil je Diamond Distance / 3TP Distance se dvěma OB. Označení výkonu v `Údaje!C3` musí tomu odpovídat. Přítomnost čtvrtého řádku OB v šabloně není povolením čtvrtého deklarovaného OB pro 3TP. Nevyužité řádky se zachovávají; původní C-deklarace v IGC zůstává beze změny i při jiné přípustné posloupnosti hodnocených bodů. Zvolenou posloupnost a případný rozdíl od deklarace popsat v hodnocení a poznámce.

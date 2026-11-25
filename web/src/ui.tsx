@@ -41,6 +41,7 @@ export function useFullscreenPanel() {
     const previous = document.body.style.overflow;
     if (fallback) document.body.style.overflow = "hidden";
     const keyboard = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || document.querySelector("dialog:modal")) return;
       if (fallback && event.key === "Escape") {
         event.preventDefault();
         setFallback(false);

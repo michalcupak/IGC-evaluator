@@ -1,13 +1,13 @@
 import { searchDiamondCourse, type CourseSelection } from "./diamond-course.js";
-import { evaluateEventConfirmations, groundEventProposals, type EventConfirmations } from "./evaluation-events.js";
-import { flightStatistics, positionGapTimes, releaseProposals, requirePosition, requireTimedFix, type DistanceOrigin } from "./flight-analysis.js";
+import { evaluateEventConfirmations, groundEventProposals, recommendedRelease, type EventConfirmations } from "./evaluation-events.js";
+import { firstSectionEnd, flightStatistics, positionGapTimes, releaseProposals, requirePosition, requireTimedFix, type DistanceOrigin } from "./flight-analysis.js";
 import { fixReference, isPositionFix, isTimedFix, recordedEvidence, type interpolatedEvidence } from "./flight-evidence.js";
 import type { ImportedIgc } from "./igc.js";
 import { diamondDistance, diamondProfile, implementedRuleSet, type EvaluationRuleSet } from "./m3-rules.js";
 import { pressureHeights, type HeightSelection, type HeightSettings } from "./pressure.js";
 import { evaluatePerformances, type PerformanceSelections } from "./performances.js";
 
-export const evaluationCoreVersion = "m6-12";
+export const evaluationCoreVersion = "m6-14";
 
 export interface ReleaseSelection {
   readonly fixIndex: number;
@@ -83,18 +83,24 @@ export function evaluateDiamondFlight(flight: ImportedIgc, input: EvaluationInpu
     throw new Error("Konec úseku musí následovat po vypnutí.");
   }
 
-  const eventProposals = groundEventProposals(flight.fixes, positions, heights, release, landing);
-  const selections = evaluateEventConfirmations(requested, previous?.selections.confirmedEvents, eventProposals);
   const proposals = releaseProposals(flight, positions, heights);
+  const roll = flight.fixes[requested.performances?.rollStartFixIndex ?? -1];
+  const candidate = recommendedRelease(proposals, {
+    rollStart: roll?.time?.elapsedSeconds, end: end?.time.elapsedSeconds, landing: landing?.time.elapsedSeconds,
+  });
+  const eventProposals = groundEventProposals(flight.fixes, positions, heights,
+    release ?? (candidate ? requirePosition(flight, candidate.fixIndex, "Návrh vypnutí") : null), landing);
+  const selections = evaluateEventConfirmations(requested, previous?.selections.confirmedEvents, eventProposals);
   if (selections.release?.status === "confirmed" &&
       ![...proposals.logger, ...proposals.manoeuvres].some(({ evidence }) => evidence?.fixIndex === release?.index)) {
     throw new Error("Potvrdit lze fix z návrhů vypnutí. Jiný fix zadejte jako ruční volbu.");
   }
-  const statistics = flightStatistics(flight, heights, release, end, selections.distanceOrigin);
+  const bound = firstSectionEnd(end, landing, release);
+  const statistics = flightStatistics(flight, heights, release, bound, selections.distanceOrigin);
   const { continuity } = statistics;
-  const course = searchDiamondCourse(flight, positions, heights, selections.course, release, end, positionGapTimes(continuity.position));
+  const course = searchDiamondCourse(flight, positions, heights, selections.course, release, bound, positionGapTimes(continuity.position));
   const selected = course.selected;
-  const lastLine = selected?.finish.evidence.after.lineNumber ?? end?.lineNumber ?? Infinity;
+  const lastLine = selected?.finish.evidence.after.lineNumber ?? bound?.lineNumber ?? Infinity;
   const firstLine = release?.lineNumber ?? 0;
   const ambiguousDays = flight.diagnostics.filter(({ code, lineNumber }) =>
     code === "ambiguous_fix_day" && lineNumber !== null && lineNumber >= firstLine && lineNumber <= lastLine);

@@ -83,6 +83,10 @@ Vyhledávání musí respektovat potvrzený začátek bezmotorového úseku a po
 
 Při vypnutí určeném z ostré zatáčky nebo klesání se podle SC3 2.4.2a vybírá začátek tohoto manévru. Samotné minimum rychlosti nebo maximum zakřivení není definicí vypnutí. Návrh musí ukázat okolní polohu, rychlost a výšku pro potvrzení hodnotitelem.
 
+Návrh přistání hledá první pravděpodobný dotyk po zvoleném nebo navrženém vypnutí. Vychází z návaznosti zpomalování a stání, blízkosti k naměřené tlakové výšce při stání a změny dostupného ENL. Návrh zůstává heuristický a používá lokální data IGC.
+
+Přehled výkonů může ukázat předběžný výsledek s výčtem použitých návrhů. Uložené hodnocení odděluje návrhy od vybraných vstupů a ukládá výpočet založený na vybraných vstupech. Předběžné hodnoty jsou omezeny na zobrazení v aplikaci.
+
 Časová návaznost se vztahuje ke zvolené hodnocené trati. Typ 3TP Distance dovoluje deklarované OB v libovolném pořadí (SC3 1.4.2f); trojúhelník má jiná pravidla. Uchovat zvolené pořadí samostatně a podle něj orientovat sektory i pásky. MVP může začít uživatelem zvoleným pořadím bez globální optimalizace; jiné povolené pořadí nesmí označit za neplatné jen kvůli odchylce od deklarace.
 
 Uchovat více přípustných startovních/cílových průletů a umožnit jejich volbu. První nalezený průlet je výchozí volba referenčního případu, nikoli univerzální požadavek FAI. Přepočítat časovou návaznost, geometrii, výšky a srážky po změně výběru.

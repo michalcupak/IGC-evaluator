@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
 import type { ConfirmedCalibration } from "../../src/calibration.js";
-import { isPositionFix, isTimedFix, type TimedFix } from "../../src/flight-evidence.js";
+import { isPositionFix, type TimedFix } from "../../src/flight-evidence.js";
 import type { Coordinates } from "../../src/geodesy.js";
 import type { IgcFix } from "../../src/igc.js";
 import { diamondProfile } from "../../src/m3-rules.js";
@@ -32,6 +32,105 @@ export function timeLabel(seconds: number, secondsOfDayOffset: number, showSecon
   return pad(hours) + ":" + pad((minutes + 60) % 60) + (showSeconds ? ":" + pad((utc % 60 + 60) % 60) : "") + (day > 0 ? " +" + day : "");
 }
 
+export function FlightTimeline({ timed, fixCount, range, focus, focusTime, onFix, onRange }: {
+  timed: readonly TimedFix[];
+  fixCount: number;
+  range: WindowRange | null;
+  focus: Focus | null;
+  focusTime: string | null;
+  onFix: (index: number) => void;
+  onRange: (range: WindowRange | null) => void;
+}) {
+  const first = timed[0]?.time;
+  const start = first?.elapsedSeconds ?? 0;
+  const end = timed.at(-1)?.time.elapsedSeconds ?? start;
+  const duration = end - start;
+  const offset = (first?.secondsOfDay ?? 0) - start;
+  const relative = (time: number) => duration ? clamp((time - start) / duration, 0, 1) : 0;
+  const from = range?.[0] ?? start;
+  const to = range?.[1] ?? end;
+  const extent = first ? timeLabel(from, offset, true) + "–" + timeLabel(to, offset, true) + " UTC" : null;
+  const index = focus?.fixIndex ?? 0;
+  const marker = focus?.elapsed ?? null;
+  const gesture = useRef<{ pointer: number; x: number; width: number; marker: number | null; window: WindowRange | null; moved: boolean } | null>(null);
+
+  function moveWindow(window: WindowRange, delta: number) {
+    const span = window[1] - window[0];
+    const next = clamp(window[0] + delta, start, end - span);
+    onRange([next, next + span]);
+  }
+
+  function selectAt(time: number) {
+    const fix = nearestFix(timed, clamp(time, start, end));
+    if (fix) onFix(fix.index);
+  }
+
+  return <div className="timeline-controls">
+    <button type="button" className="button small" aria-label="Předchozí fix" aria-disabled={index === 0}
+      onClick={() => { if (index > 0) onFix(index - 1); }}>‹</button>
+    <div className="flight-timeline">
+      <div className="timeline-track" role="slider" tabIndex={0} aria-label="Časová osa celého letu"
+        aria-valuemin={0} aria-valuemax={fixCount - 1} aria-valuenow={index} aria-valuetext={focusTime ?? "Fix bez času UTC"}
+        aria-description={extent ? "Výřez " + extent + (focusTime ? " · Vybraný čas " + focusTime : "") : undefined}
+        onKeyDown={(event) => {
+          if (event.altKey || event.ctrlKey || event.metaKey) return;
+          if (event.shiftKey) {
+            if (!range || (event.key !== "ArrowLeft" && event.key !== "ArrowRight")) return;
+            moveWindow(range, (range[1] - range[0]) * (event.key === "ArrowLeft" ? -.1 : .1));
+          } else if (event.key === "Home") onFix(0);
+          else if (event.key === "End") onFix(fixCount - 1);
+          else if (event.key === "ArrowUp") onFix(Math.min(index + 1, fixCount - 1));
+          else if (event.key === "ArrowDown") onFix(Math.max(index - 1, 0));
+          else return;
+          event.preventDefault();
+        }} onPointerDown={(event) => {
+          if (event.button !== 0 || gesture.current) return;
+          const track = event.currentTarget;
+          track.focus({ preventScroll: true });
+          if (!first) return;
+          const { left, width } = track.getBoundingClientRect();
+          if (!width) return;
+          const time = start + (event.clientX - left) / width * duration;
+          const grabbedFix = marker !== null && Math.abs(event.clientX - left - relative(marker) * width) <=
+            (event.pointerType === "touch" ? 15 : 10);
+          gesture.current = { pointer: event.pointerId, x: event.clientX, width, marker: grabbedFix ? marker : null,
+            window: !grabbedFix && range && time >= from && time <= to ? range : null, moved: false };
+          track.setPointerCapture(event.pointerId);
+        }} onPointerMove={(event) => {
+          const active = gesture.current;
+          if (!active || active.pointer !== event.pointerId) return;
+          const dx = event.clientX - active.x;
+          if (!active.moved && Math.abs(dx) < 4) return;
+          active.moved = true;
+          const delta = dx / active.width * duration;
+          if (active.window) moveWindow(active.window, delta);
+          else selectAt(active.marker !== null ? active.marker + delta
+            : start + (event.clientX - event.currentTarget.getBoundingClientRect().left) / active.width * duration);
+        }} onPointerUp={(event) => {
+          const active = gesture.current;
+          if (!active || active.pointer !== event.pointerId) return;
+          if (!active.moved && active.marker === null) {
+            const { left } = event.currentTarget.getBoundingClientRect();
+            selectAt(start + (event.clientX - left) / active.width * duration);
+          }
+          gesture.current = null;
+        }} onLostPointerCapture={() => { gesture.current = null; }}>
+        <span className="timeline-rail" />
+        {extent && <span className={"timeline-window" + (range ? " pannable" : "")} title={extent}
+          style={{ left: range ? relative(from) * 100 + "%" : 0, right: range ? (1 - relative(to)) * 100 + "%" : 0 }} />}
+        {marker !== null && <span className="timeline-fix" title={focusTime ?? undefined} style={{ left: relative(marker) * 100 + "%" }} />}
+      </div>
+      {first ? <div className="timeline-labels numeric" aria-hidden="true">
+        <span>{timeLabel(start, offset, true)} UTC</span>
+        {range && <span className="timeline-extent">{extent}</span>}
+        <span>{timeLabel(end, offset, true)} UTC</span>
+      </div> : <small>Čas záznamu nedostupný</small>}
+    </div>
+    <button type="button" className="button small" aria-label="Následující fix" aria-disabled={index === fixCount - 1}
+      onClick={() => { if (index < fixCount - 1) onFix(index + 1); }}>›</button>
+  </div>;
+}
+
 const plotLeft = 48;
 const plotRight = 20;
 const plotTop = 18;
@@ -51,6 +150,13 @@ function firstAtOrAfter(fixes: readonly TimedFix[], time: number) {
     else end = middle;
   }
   return start;
+}
+
+function nearestFix(fixes: readonly TimedFix[], time: number) {
+  const i = firstAtOrAfter(fixes, time);
+  const before = fixes[i - 1];
+  const after = fixes[i];
+  return before && after && time - before.time.elapsedSeconds <= after.time.elapsedSeconds - time ? before : after ?? before;
 }
 
 function fillTerrain(ctx: CanvasRenderingContext2D, fixes: readonly TimedFix[], elevations: ReadonlyMap<number, number>,
@@ -79,11 +185,10 @@ function fillTerrain(ctx: CanvasRenderingContext2D, fixes: readonly TimedFix[], 
   ctx.fill();
 }
 
-export function FlightProfile({ fixes, range, focus, calibration, terrain, terrainEnabled, events, onFix, onRange }:
-  { fixes: readonly IgcFix[]; range: WindowRange | null; focus: Focus | null;
+export function FlightProfile({ timed, range, focus, calibration, terrain, terrainEnabled, events, onFix, onRange }:
+  { timed: readonly TimedFix[]; range: WindowRange | null; focus: Focus | null;
     calibration: ConfirmedCalibration | null; terrain: TerrainProfile; terrainEnabled: boolean;
     events: readonly ProfileEvent[]; onFix: (fix: IgcFix) => void; onRange: (range: WindowRange | null) => void }) {
-  const timed = useMemo(() => fixes.filter(isTimedFix), [fixes]);
   const first = timed[0]?.time;
   const last = timed.at(-1)?.time;
   const fullStart = first?.elapsedSeconds ?? 0;
@@ -228,20 +333,8 @@ export function FlightProfile({ fixes, range, focus, calibration, terrain, terra
   function select(event: PointerEvent<HTMLCanvasElement>) {
     const bounds = event.currentTarget.getBoundingClientRect();
     const t = start + duration * clamp((event.clientX - bounds.left - plotLeft) / plotWidth(bounds.width), 0, 1);
-    const i = firstAtOrAfter(timed, t);
-    const before = timed[i - 1];
-    const after = timed[i];
-    const closest = before && after && t - before.time.elapsedSeconds <= after.time.elapsedSeconds - t ? before : after ?? before;
+    const closest = nearestFix(timed, t);
     if (closest) onFix(closest);
-  }
-
-  function navigate(event: KeyboardEvent<HTMLCanvasElement>) {
-    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
-    event.preventDefault();
-    const step = event.key === "ArrowLeft" ? -1 : 1;
-    for (let index = (focus?.fixIndex ?? (step > 0 ? -1 : fixes.length)) + step; index >= 0 && index < fixes.length; index += step) {
-      if (isTimedFix(fixes[index]!)) { onFix(fixes[index]!); return; }
-    }
   }
 
   function move(event: PointerEvent<HTMLCanvasElement>) {
@@ -262,11 +355,12 @@ export function FlightProfile({ fixes, range, focus, calibration, terrain, terra
 
   const elevation = focus?.kind === "recorded" ? terrain.elevations.get(focus.fixIndex) : undefined;
   const anchor = focus?.elapsed == null ? .5 : clamp((focus.elapsed - start) / duration, 0, 1);
+  const canZoomIn = duration > Math.min(5, fullDuration);
   const hovered = hover === null ? [] : markers.filter((marker) => Math.abs(x(marker.elapsed, size[0]) - hover) < 7);
   return <>
     <div className="profile-stage">
       <canvas ref={ref} className={"height-plot" + (gesturing ? " gesturing" : "")} role="img" tabIndex={0}
-        aria-label="Barogram tlakových a GNSS výšek a dostupných kanálů pohonu" onKeyDown={navigate}
+        aria-label="Barogram tlakových a GNSS výšek a dostupných kanálů pohonu"
         onPointerDown={(event) => {
           if (event.button !== 0 || gesture.current) return;
           const bounds = event.currentTarget.getBoundingClientRect();
@@ -283,10 +377,10 @@ export function FlightProfile({ fixes, range, focus, calibration, terrain, terra
           setGesturing(false);
         }} onLostPointerCapture={() => { gesture.current = null; setGesturing(false); }} />
       <div className="profile-zoom" aria-label="Zvětšení času v barogramu">
-        <button type="button" className="button small" aria-label="Přiblížit barogram" disabled={duration <= Math.min(5, fullDuration)}
-          onClick={() => zoom(.65, anchor)}>+</button>
-        <button type="button" className="button small" aria-label="Oddálit barogram" disabled={range === null}
-          onClick={() => zoom(1 / .65, anchor)}>−</button>
+        <button type="button" className="button small" aria-label="Přiblížit barogram" aria-disabled={!canZoomIn}
+          onClick={() => { if (canZoomIn) zoom(.65, anchor); }}>+</button>
+        <button type="button" className="button small" aria-label="Oddálit barogram" aria-disabled={range === null}
+          onClick={() => { if (range) zoom(1 / .65, anchor); }}>−</button>
       </div>
       {hovered.length > 0 && <div className="profile-tooltip" role="tooltip" style={{ left: clamp(hover ?? 0, 8, Math.max(8, size[0] - 225)) }}>
         {hovered.map((event) => <div key={event.name}>{event.name} · {event.time} UTC{event.proposed ? " · Návrh" : ""}</div>)}

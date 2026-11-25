@@ -34,18 +34,23 @@ test("referenční let lze projít a uloženou revizi zobrazit bez přepočtu", 
   await openEventProposals(page, "Vypnutí");
   const logger = page.locator(".candidate").filter({ hasText: "Začátek bezmotorového letu z loggeru" });
   await logger.getByRole("button", { name: /08:59:02/ }).click();
-  await expect(page.locator(".fix-heading")).toContainText("08:59:02");
+  await expect(page.locator(".profile-readout")).toContainText("08:59:02");
+  const proposals = page.locator(".event-proposals").filter({ has: logger });
+  await proposals.getByText("Okolní fixy manévru", { exact: true }).first().click();
+  await expect(proposals.getByRole("columnheader", { name: "Směr °" })).toBeVisible();
   await logger.getByRole("button", { name: "Potvrdit", exact: true }).click();
-  await eventRow(page, "Vypnutí").getByText("Okolní fixy manévru", { exact: true }).first().click();
-  await expect(eventRow(page, "Vypnutí").getByRole("columnheader", { name: "Směr °" })).toBeVisible();
+  await expect(eventRow(page, "Vypnutí").getByRole("button", { name: /^Návrhy/ })).toHaveAttribute("aria-expanded", "false");
   await expect(page.locator(".event-table")).toContainText("Potvrzeno");
   await expect(page.locator(".event-table")).toContainText("VBT");
   await expect(page.locator(".metric-strip")).toContainText("510,081 km");
   await page.getByRole("button", { name: /^VBT/ }).click();
-  await expect(page.locator(".fix-panel")).toContainText("Interpolovaný průlet");
+  await expect(page.locator(".profile-point")).toContainText("Interpolovaný průlet");
+  await expect(page.getByRole("button", { name: "Označit událost" })).toBeDisabled();
+  await page.getByText("Původní B-záznamy", { exact: true }).click();
+  await expect(page.locator(".profile-source code")).toHaveCount(2);
   await expect(page.locator(".profile-panel")).toContainText("Přiblížený úsek");
   await page.getByRole("button", { name: "Následující fix" }).click();
-  await expect(page.locator(".fix-panel")).toContainText("Zaznamenaný fix");
+  await expect(page.locator(".profile-point")).toContainText("Zaznamenaný fix");
 
   const written = await save(page, "Uložit hodnocení");
   const raw = JSON.parse(String(written.bytes));
@@ -58,6 +63,22 @@ test("referenční let lze projít a uloženou revizi zobrazit bez přepočtu", 
   await expect(page.getByText(/Uložená revize 2 z/)).toBeVisible();
   expect(await save(page, "Uložit hodnocení")).toEqual(written);
   expect(errors).toEqual([]);
+});
+
+test("interpolovaný průlet bez data letu má na ose čas UTC", async ({ page }) => {
+  await page.goto("/");
+  const original = await readFile(flight, "latin1");
+  const undated = original.replace(/^HFDTE[^\r\n]*\r?\n/m, "");
+  await upload(page, "Vybrat IGC", { name: "bez-data.igc", mimeType: "application/octet-stream", buffer: Buffer.from(undated, "latin1") });
+  await page.getByRole("slider", { name: "Časová osa celého letu" }).press("ArrowRight");
+  await page.getByRole("button", { name: "Označit událost" }).click();
+  await page.getByRole("button", { name: "Nastavit vypnutí", exact: true }).click();
+  await page.locator(".event-table").getByRole("button", { name: /^VBT ·/ }).click();
+  await expect(page.locator(".profile-source")).toContainText("Interpolovaný průlet");
+  const clock = /\d{2}:\d{2}:\d{2}\.\d{3} UTC/;
+  await expect(page.locator(".profile-readout")).toContainText(clock);
+  await expect(page.getByRole("slider", { name: "Časová osa celého letu" }))
+    .toHaveAttribute("aria-description", new RegExp("Vybraný čas " + clock.source + "$"));
 });
 
 test("FAP se čte lokálně a potvrzený přepis lze obnovit a použít", async ({ page, browser }) => {
@@ -274,14 +295,14 @@ test("archivy se stejným číslem revize zachovají vlastní kalibraci a důkaz
     await other.getByRole("button", { name: "Konec úseku", exact: true }).click();
     const end = archived.eventProposals.end[0].evidence;
     const expected = new Intl.NumberFormat("cs", { maximumFractionDigits: 2 }).format(end.pressureRawM + 100);
-    await expect(other.locator(".fix-values div").filter({ hasText: "Kalibrovaná" })).toContainText(expected + " m");
+    await expect(other.locator(".profile-readout div").filter({ hasText: "Kalibrovaná" })).toContainText(expected + " m");
 
     await other.getByRole("button", { name: "Kalibrace", exact: true }).click();
     await upload(other, "Načíst JSON", { name: calibrationFile.suggestedFilename(), mimeType: "application/json", buffer: calibrationBytes });
     await expect(other.locator(".library-entry").filter({ hasText: "rev. 2" })).toHaveCount(2);
     await other.getByRole("button", { name: "Hodnocení letu", exact: true }).click();
     await expect(missing).toHaveCount(0);
-    const selectedHeight = other.locator(".fix-values div").filter({ hasText: "Kalibrovaná" });
+    const selectedHeight = other.locator(".profile-readout div").filter({ hasText: "Kalibrovaná" });
     await expect(selectedHeight).toContainText(expected + " m");
     await expect(other.locator(".profile-panel")).toContainText("Přiblížený úsek");
 

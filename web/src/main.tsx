@@ -4,10 +4,11 @@ import type { CalibrationRef } from "../../src/calibration.js";
 import { calibrationFromRecord, calibrationRef, type CalibrationRecord } from "../../src/calibration-record.js";
 import { readEvaluationArchive } from "../../src/evaluation-archive.js";
 import { eventIndex, withEvent, type EventKind } from "../../src/evaluation-events.js";
-import type { EvaluationSelections, EvaluationSnapshot } from "../../src/evaluation.js";
+import { evaluationCoreVersion, type EvaluationSelections, type EvaluationSnapshot } from "../../src/evaluation.js";
 import type { ExcelExportRecord } from "../../src/excel-evaluation.js";
 import { readExcelInputs, type ExcelInputs } from "../../src/excel-fields.js";
 import { isPositionFix } from "../../src/flight-evidence.js";
+import type { PerformancePreview } from "../../src/performance-preview.js";
 import { CalibrationPanel, calibrationLabel } from "./calibration-panel.js";
 import { readCalibrations } from "./calibration-storage.js";
 import { ExcelPanel } from "./excel-panel.js";
@@ -15,6 +16,7 @@ import { download, downloadJson, errorMessage } from "./files.js";
 import { FlightEngine } from "./flight-engine.js";
 import { FlightView, type MapLayers } from "./flight-view.js";
 import type { FlightData } from "./flight-worker.js";
+import { ProcessingDialog } from "./progress.js";
 import { FileButton } from "./ui.js";
 import "./styles.css";
 
@@ -23,7 +25,8 @@ type Snapshot = EvaluationSnapshot & {
   readonly excelInputs?: ExcelInputs;
   readonly excelExports?: readonly ExcelExportRecord[];
 };
-type Session = { readonly flight: FlightData; readonly name: string; readonly result: Snapshot; readonly archiveViewId: string | null };
+type Session = { readonly flight: FlightData; readonly name: string; readonly result: Snapshot;
+  readonly preview: PerformancePreview | null | undefined; readonly archiveViewId: string | null };
 
 type View = "flight" | "calibration";
 const keyFor = (record: CalibrationRecord) => record.calibrationSha256;
@@ -101,12 +104,12 @@ function App() {
   }, []);
 
   async function run(label: string, operation: () => Promise<void>) {
-    if (working.current) return;
+    if (working.current) return false;
     working.current = true;
     setWork(label);
     setError("");
-    try { await operation(); }
-    catch (cause) { setError(errorMessage(cause)); }
+    try { await operation(); return true; }
+    catch (cause) { setError(errorMessage(cause)); return false; }
     finally { working.current = false; setWork(""); }
   }
 
@@ -118,6 +121,21 @@ function App() {
     const calibration = calibrationFromRecord(appliedRecord);
     return calibration.matches(session.flight.recorder) ? calibration : null;
   }, [session, appliedRecord]);
+
+  function publishFlight(source: FlightEngine | null, next: Omit<Session, "preview">, calibration: CalibrationRecord | null) {
+    const { result, archiveViewId } = next;
+    const canPreview = result.coreVersion === evaluationCoreVersion &&
+      (result.heightCorrectionMode === "pressure_raw" || calibration !== null);
+    setSession({ ...next, preview: source && canPreview ? undefined : null });
+    if (!source || !canPreview) return;
+    function replacePreview(preview: PerformancePreview | null) {
+      if (engine.current === source) {
+        setSession((current) => current?.result.id === result.id && current.result.revision === result.revision &&
+          current.archiveViewId === archiveViewId ? { ...current, preview } : current);
+      }
+    }
+    void source.preview(result, calibration).then(replacePreview, () => replacePreview(null));
+  }
 
   async function startFlight(file: File) {
     await run("Načítám a analyzuji IGC…", async () => {
@@ -132,7 +150,7 @@ function App() {
           calibration: null, selections });
         engine.current?.close();
         engine.current = next;
-        setSession({ name: file.name, flight, result, archiveViewId: null });
+        publishFlight(next, { name: file.name, flight, result, archiveViewId: null }, null);
         setAvailable(null);
         setExcelStatus({ error: "", notice: "" });
         setView("flight");
@@ -154,10 +172,11 @@ function App() {
     if (selections.performances?.landingFixIndex === undefined && earlierLanding && isPositionFix(earlierLanding)) {
       nextSelections = withEvent(nextSelections, "landing", earlierLanding.index);
     }
-    const result = await engine.current.evaluate({ id: previous.id, previous,
+    const source = engine.current;
+    const result = await source.evaluate({ id: previous.id, previous,
       calibration, selections: nextSelections, evaluationAsOf: new Date().toISOString() });
-    setSession({ ...session, result: { ...result, excelInputs: inputs, excelExports: previous.excelExports },
-      archiveViewId: null });
+    publishFlight(source, { ...session, result: { ...result, excelInputs: inputs, excelExports: previous.excelExports },
+      archiveViewId: null }, calibration);
     setExcelStatus({ error: "", notice: "" });
   }
 
@@ -172,12 +191,12 @@ function App() {
     void run("Přepočítávám let…", () => evaluate(selections, requireApplied()));
   }
 
-  function changeEvent(kind: EventKind, index: number | null, status: "confirmed" | "manual_override") {
-    if (!session) return;
+  async function changeEvent(kind: EventKind, index: number | null, status: "confirmed" | "manual_override") {
+    if (!session) return false;
     const selections = withEvent(session.result.selections, kind, index, status);
     const inputs = kind === "rollStart" ? { ...excelInputs, takeoff: index }
       : kind === "landing" ? { ...excelInputs, takeoff: legacyTakeoff ?? excelInputs.takeoff, landing: index } : session.result.excelInputs;
-    void run("Přepočítávám let…", () => evaluate(selections, requireApplied(), inputs));
+    return run("Přepočítávám let…", () => evaluate(selections, requireApplied(), inputs));
   }
 
   function changeCalibration(record?: CalibrationRecord) {
@@ -205,7 +224,9 @@ function App() {
     if (!session) return;
     await run("Otevírám uložené hodnocení…", async () => {
       const result: Snapshot = readEvaluationArchive(await file.text(), session.flight.sha256);
-      setSession({ ...session, result, archiveViewId: crypto.randomUUID() });
+      const calibration = records.find((record) => sameRevision(result.appliedCalibrationRef, record)) ?? null;
+      const archiveViewId = crypto.randomUUID();
+      publishFlight(engine.current, { ...session, result, archiveViewId }, calibration);
       setAvailable(result.availableCalibrationRef ?? result.appliedCalibrationRef);
       setExcelStatus({ error: "", notice: "" });
     });
@@ -258,7 +279,7 @@ function App() {
       void run("Přepočítávám výkon podle událostí…", () => evaluate(selections, requireApplied(), savedInputs));
       return;
     }
-    setSession({ ...session, result: { ...session.result, excelInputs: savedInputs } });
+    setSession((current) => current && { ...current, result: { ...current.result, excelInputs: savedInputs } });
     setExcelStatus({ error: "", notice: "" });
   }
 
@@ -273,8 +294,10 @@ function App() {
           evaluation: session.result, inputs: excelInputs, calibration: requireApplied(), exportedAt: new Date().toISOString(),
         });
         const name = session.name.replace(/\.[^.]+$/, "") + "-r" + session.result.revision + ".xlsx";
-        const exports = [...(session.result.excelExports ?? []), record];
-        setSession({ ...session, result: { ...session.result, excelInputs: record.inputs, excelExports: exports } });
+        setSession((current) => current && {
+          ...current, result: { ...current.result, excelInputs: record.inputs,
+            excelExports: [...(current.result.excelExports ?? []), record] },
+        });
         download(name, new Blob([workbook], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
         setExcelStatus({ error: "", notice: "Sešit je připravený. Záznam exportu uchováte uložením JSON hodnocení." });
       } catch (cause) {
@@ -294,9 +317,8 @@ function App() {
         <span className="local-status"><i /> Lokální zpracování</span>
       </div>
     </header>
-    <main className="shell">
+    <main className={"shell" + (session && view === "flight" ? " flight-shell" : "")}>
       {error && <p className="message danger" role="alert">{error}</p>}
-      {work && <p className="message toast" role="status">{work}</p>}
       <div hidden={view !== "flight"}>
         {session ? <div className="flight-workspace">
           <div className="workspace-heading">
@@ -318,7 +340,8 @@ function App() {
           <CalibrationControls records={records} session={session} disabled={!!work} selected={selected}
             onSelect={changeCalibration} onToggle={toggleCalibration} showLibrary={() => setView("calibration")} />
           <ArchiveErrorBoundary key={session.archiveViewId ?? session.result.id}>
-            <FlightView flight={session.flight} result={session.result} calibration={chartCalibration}
+            <FlightView flight={session.flight} result={session.result} preview={session.preview ?? null}
+              previewPending={session.preview === undefined} calibration={chartCalibration}
               archived={session.archiveViewId !== null} busy={!!work} mapLayers={mapLayers} onMapLayers={setMapLayers}
               onChange={changeSelections} onEvent={changeEvent} />
           </ArchiveErrorBoundary>
@@ -354,6 +377,7 @@ function App() {
       </div>
       <div hidden={view !== "calibration"}><CalibrationPanel records={records} changed={refreshRecords} /></div>
     </main>
+    {work && <ProcessingDialog label={work} />}
     <footer className="shell app-footer"><span>IGC Evaluator</span><span>Výpočty WGS84 · časy v UTC</span></footer>
   </>;
 }

@@ -354,15 +354,16 @@ test("úplná kalibrace v jádru pokrývá i výšku mimo deset řádků šablon
 });
 
 const { exportEvaluationWorkbook } = await import("../dist/excel-evaluation.js");
-const { evaluateDiamondFlight } = await import("../dist/evaluation.js");
+const { evaluateDiamondFlight, evaluationCoreVersion } = await import("../dist/evaluation.js");
 const m5Manifest = JSON.parse((await read("dist/web/excel-assets/release.json")).toString());
 const m5Template = await read("dist/web/excel-assets/template-v4-3.xlsx");
-const evaluationFor = (source, heightSelection, selections = {
+const m5Selections = {
   release: { fixIndex: fixAt("08:59:18"), status: "manual_override", source: "user", note: "Referenční fix." },
   endFixIndex: fixAt("15:23:13"), distanceOrigin: { kind: "release" },
   course: { turnpointOrder: [1, 2], startId: null, finishId: null },
   performances: { rollStartFixIndex: fixAt("08:55:59"), gnssPositionRecorder: false },
-}) => evaluateDiamondFlight(source, {
+};
+const evaluationFor = (source, heightSelection, selections = m5Selections) => evaluateDiamondFlight(source, {
   id: "m5-reference", evaluationAsOf: "2026-11-23T12:00:00.000Z", coreVersion: "m3-1", selections, heightSelection,
 });
 const m5Inputs = { takeoff: fixAt("08:55:59"), landing: fixAt("15:23:13"), administration: {} };
@@ -382,6 +383,27 @@ test("pole Vzlet použije rozjezd z hodnocení před dříve uloženým fixem ex
   assert.equal(record.inputs.takeoff, m5Inputs.takeoff);
   const times = cells(xml(unzipSync(workbook), sheetPath(2)));
   near(Number(value(times.get("C3"))) * 86400, 8 * 3600 + 55 * 60 + 59);
+});
+
+test("XLSX použije skutečný konec vyhodnoceného úseku při dřívějším přistání", async () => {
+  const endFixIndex = fixAt("15:23:14");
+  const selections = { ...m5Selections, endFixIndex, performances: { ...m5Selections.performances, landingFixIndex: m5Inputs.landing } };
+  const evaluation = evaluateDiamondFlight(flight, {
+    id: "landing-bound", evaluationAsOf: "2026-11-23T12:00:00.000Z", coreVersion: evaluationCoreVersion, selections,
+  });
+  assert.equal(evaluation.end.evidence.clockUtc, "15:23:14");
+  assert.equal(evaluation.statistics.scope.toElapsedSeconds, flight.fixes[m5Inputs.landing].time.elapsedSeconds);
+  const { workbook, record } = await exportEvaluationWorkbook({ ...m5Base, evaluation, calibration: null });
+  const times = cells(xml(unzipSync(workbook), sheetPath(2)));
+  near(Number(value(times.get("C43"))) * 86400, 15 * 3600 + 23 * 60 + 13);
+  assert.equal(record.heightGainM, evaluation.statistics.gain.gainM);
+  assert.equal(record.calculation.correctedDistanceM, evaluation.claims[0].calculation.correctedDistanceM);
+  await assert.rejects(exportEvaluationWorkbook({ ...m5Base, evaluation, calibration: null,
+    inputs: { ...m5Inputs, landing: fixAt("15:23:12") } }), /Přistání musí následovat/);
+
+  const legacy = evaluationFor(flight, undefined, { ...m5Selections, endFixIndex });
+  assert.equal(legacy.statistics.scope.toElapsedSeconds, flight.fixes[endFixIndex].time.elapsedSeconds);
+  await assert.rejects(exportEvaluationWorkbook({ ...m5Base, evaluation: legacy, calibration: null }), /Přistání musí následovat/);
 });
 
 test("M5 zabalí čistou v4-3 a promítne skutečné hodnocení v obou režimech", async () => {

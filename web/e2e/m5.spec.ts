@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { expect, openEventProposals, test } from "./fixtures.js";
+import { eventRow, expect, openEventProposals, test } from "./fixtures.js";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { strFromU8, unzipSync } from "fflate";
@@ -35,12 +35,32 @@ async function confirmRelease(page: Page) {
   await openEventProposals(page, "Vypnutí");
   const logger = page.locator(".candidate").filter({ hasText: "Začátek bezmotorového letu z loggeru" });
   await logger.getByRole("button", { name: "Potvrdit", exact: true }).click();
-  await expect(page.locator(".event-table")).toContainText("VBT");
+  await expect(eventRow(page, "Vypnutí")).toContainText("Potvrzeno", { timeout: 12_000 });
 }
 
 test("M5 stáhne oba režimy z hodnocení a oddělí historii i dva různé lety", async ({ page }) => {
   const external: string[] = [];
-  await page.addInitScript(() => Object.defineProperty(navigator, "onLine", { get: () => false }));
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "onLine", { get: () => false });
+    const NativeWorker = window.Worker;
+    window.Worker = class extends NativeWorker {
+      private heldPreview: unknown;
+      private heldOnce = false;
+      override postMessage(message: unknown, transfer?: Transferable[]) {
+        const request = message as { kind: string; result?: { revision: number } };
+        if (request.kind === "preview" && request.result?.revision === 3 && !this.heldOnce) {
+          this.heldOnce = true;
+          this.heldPreview = message;
+          return;
+        }
+        if (request.kind === "workbook" && this.heldPreview) {
+          super.postMessage(this.heldPreview);
+          this.heldPreview = undefined;
+        }
+        super.postMessage(message, transfer ?? []);
+      }
+    };
+  });
   await page.context().route("**/*", (route) => {
     const url = new URL(route.request().url());
     if (url.protocol.startsWith("http") && url.hostname !== "127.0.0.1") {
@@ -56,7 +76,10 @@ test("M5 stáhne oba režimy z hodnocení a oddělí historii i dva různé lety
   await points(page, reference, "085559", "152313");
   await page.getByText("Údaje pro formulář", { exact: true }).click();
   await page.getByLabel("Jméno a příjmení pilota", { exact: true }).fill("Testovací pilot");
+  const previewProgress = page.getByText("Dopočítávám události…", { exact: true });
+  await expect(previewProgress).toBeVisible();
   const raw = await download(page, "Stáhnout XLSX");
+  await expect(previewProgress).toHaveCount(0);
   const rawArchive = await download(page, "Uložit hodnocení");
   const saved = JSON.parse(String(rawArchive.bytes));
   expect(saved.heightCorrectionMode).toBe("pressure_raw");

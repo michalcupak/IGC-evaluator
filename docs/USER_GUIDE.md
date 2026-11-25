@@ -21,13 +21,13 @@ V části **Hodnocení letu** klikněte na **Vybrat IGC** nebo přetáhněte sou
 
 ### Mapa a barogram
 
-Mapu posunete tažením a přiblížíte nebo oddálíte kolečkem či tlačítky **+** a **−**. Po zaměření mapy fungují i šipky a klávesy `+` a `−`. **Celý let** obnoví celkový pohled. **Okolí bodu** přiblíží mapu i barogram kolem vybraného fixu. Tlačítko **Celá obrazovka** zvětší mapu a barogram společně.
+Mapu posunete tažením nebo pomocí **Shift + šipky**. Přiblížíte ji nebo oddálíte kolečkem či tlačítky **+** a **−**. **Celý let** obnoví celkový pohled. **Okolí bodu** přiblíží mapu a nastaví v barogramu 15minutový výřez. Pokud je let kratší, vidíte celý záznam. **Celá obrazovka** zahrnuje mapu, barogram i Události.
 
 Mapa zobrazuje startovní a cílovou pásku, trať z deklarace a zóny otočných bodů. Když se hodnocená trať liší od deklarace, uvidíte obě. Pásky mají modrou a červenou barvu. Cylindr i sektor mají plnou fialovou hranici a sektor je bez výplně. V barogramu je tlaková výška oranžovočervená a výška GNSS modrá přerušovaná. Kalibrovaná tlaková výška má fialovou čáru.
 
-Barogram přibližujete na časové ose kolečkem nebo tlačítky **+** a **−**. Přiblížený pohled posunete tažením pozadí. Fix vyberete kliknutím nebo tažením jeho svislé značky. Po kliknutí do barogramu se klávesami **←** a **→** přesunete o jeden fix. Najetím na světlou svislou čáru zobrazíte celý název události.
+Barogram přibližujete kolečkem nebo tlačítky **+** a **−**. Přiblížený pohled posunete tažením pozadí. Fix vyberete kliknutím nebo tažením jeho svislé značky. Šipky **←** a **→** vybírají sousední fix i po použití ovládacích prvků mapy, barogramu nebo Událostí. Najetím na světlou svislou čáru zobrazíte celý název události.
 
-U barogramu a v kartě **Vybraný bod** uvidíte čas, výšku ve zvoleném režimu, rychlost vůči zemi a vário z posledního intervalu mezi fixy. Průměrné vário ukazuje změnu tlakové nebo kalibrované výšky za posledních 60 sekund. Pokud záznam neposkytuje potřebné údaje, odpovídající hodnota zůstane prázdná.
+V záhlaví barogramu uvidíte čas, původní a kalibrovanou tlakovou výšku, výšku GNSS, rychlost vůči zemi, vário a dostupný ENL a MOP. Průměrné vário ukazuje změnu tlakové nebo kalibrované výšky za posledních 60 sekund. Na ose pod grafem vyberete fix kliknutím, tažením značky nebo tlačítky po stranách. Tažením zvýrazněného pásu posunete výřez. Když se pás a značka překrývají, tažením značky posouváte fix. Při posunu výřezu zůstává fix vybraný, i když se ocitne mimo výřez.
 
 **Mapový podklad** a **Terén** můžete vypnout samostatně. Při zapnutí se stahují dlaždice pro zobrazenou oblast a terénní dlaždice pod letovou stopou. IGC zůstává v prohlížeči. Bez připojení můžete dál pracovat s letovou stopou a barogramem. Horní hranice zelené plochy ukazuje přibližnou výšku terénu z digitálního modelu. Pod barogramem je hodnota pro právě vybraný zaznamenaný fix. [Mapový podklad OpenStreetMap](https://www.openstreetmap.org/copyright) · [Terénní model Mapzen](https://registry.opendata.aws/terrain-tiles/) · [Zdroje terénního modelu](https://github.com/tilezen/joerd/blob/master/docs/attribution.md)
 
@@ -39,17 +39,21 @@ Výpočet automaticky použije vydání pravidel podporovaná verzí aplikace. Z
 
 ### Události
 
-V kartě **Události** klikněte na název události. Mapa a barogram přiblíží její vybraný fix nebo doporučený návrh. Rozbalte **Návrhy** a volbu použijte tlačítkem **Potvrdit**. Pro ruční volbu vyberte fix v barogramu a použijte tlačítko v kartě **Vybraný bod**.
+**Události** jsou vpravo od mapy a barogramu. Na užších obrazovkách jsou pod barogramem. Po sbalení zůstanou viditelné názvy bodů. Kliknutím na název přiblížíte vybraný fix nebo doporučený návrh. Žlutý řádek ukazuje návrh k potvrzení a červený chybějící nebo časově neplatnou volbu. Tlačítko s šipkou a počtem návrhů otevře jejich seznam. Volbu použijte tlačítkem **Potvrdit**, křížek ji zruší. Pro ruční volbu vyberte fix a v záhlaví mapy otevřete **Označit událost**.
 
 - **Začátek rozjezdu** je společný pro stříbrnou vzdálenost a pole **Vzlet** v Excelu.
 - **Vypnutí** označuje začátek bezmotorového úseku.
-- **Konec úseku** a **Přistání** lze určit samostatně. Při zadání obou bodů končí přehled výkonů u dřívějšího z nich. Bez obou voleb pracovní výpočet pokračuje k poslednímu časovanému fixu.
+- **Konec úseku** a **Přistání** lze určit samostatně. Při zadání obou bodů končí hodnocení u dřívějšího z nich. Bez zvoleného konce nebo přistání používá uložený výpočet pro již zvolené vypnutí poslední časovaný fix.
 
-Návrhy rozjezdu a přistání vycházejí z průběhu rychlosti vůči zemi. Návrh konce úseku je potřeba ověřit v záznamu, zejména při možném spuštění pohonu. **Vybraný bod** ukazuje i původní řádek IGC. U interpolovaného průletu ukazuje oba krajní řádky.
+Návrh přistání hledá první pravděpodobný dotyk po zvoleném nebo navrženém vypnutí. Posuzuje nástup zpomalování do zastavení, blízkost tlakové výšky z doby stání a dostupný ENL. U neúplného záznamu může být nutná ruční volba. Návrh konce úseku zkontrolujte v záznamu, zejména při možném spuštění pohonu. U barogramu rozbalte **Původní B-záznamy** pro zobrazení zdroje vybraného bodu. U interpolovaného průletu se zobrazí oba krajní řádky.
 
 ### Přehled výkonů a důkazy
 
 V části **Přehled výkonů** rozbalte nárok, který vás zajímá. Porovnejte požadavek, zjištěnou hodnotu a srážky. Kliknutím na důkaz přiblížíte mapu a barogram. U vzdálenostní varianty můžete použít také **Zobrazit trať na mapě**. Jednotlivé nároky mohou používat odlišné body téhož letu.
+
+Záhlaví **Předběžný výsledek** vypíše použité návrhy a jejich časy. Z nich se odvodí i dostupné body převýšení a průlety v kartě **Události**. Dosažení deklarovaného otočného bodu se zobrazí i v neúplné trati. JSON uchovává návrhy a výsledky z ručně zvolených nebo potvrzených vstupů. Excel vyžaduje výslovně zvolené body.
+
+Štítek **bez kalibrace** označuje výsledek z původních tlakových výšek. Stav **V prohledaném úseku nesplněno** vyžaduje dostatečné pokrytí hledání. U převýšení a vzdálenosti po srážkách aplikace při odstupu od limitu menším než 100 m výrazně doporučí doplnit kalibraci. Požadavky na kalibrační doklad jsou u nároku ve **Formálních dokladech**. Společný řádek **Vytrvalost · 5 hodin** uvádí měření pro stříbrnou i zlatou podmínku.
 
 V části **Rozsah hledání a varianty** zjistíte, co aplikace prověřila. Při stavu „Nerozhodnuto“ si přečtěte uvedený důvod a případné chybějící doklady. V části **Formální doklady** najdete stav podpisu, pohonu, kontinuity a dalších podmínek. „Výpočtem splněno“ vyjadřuje výpočtový výsledek. Formální uznání nároku se posuzuje samostatně. Známé omezení u specifického pořadí duplicit a výsledný vliv na kontrolu vytrvalosti jsou popsány v [dokumentaci M6](MULTI_PERFORMANCE.md#známé-omezení-kontroly-úplnosti).
 

@@ -127,9 +127,10 @@ export function FlightMap({ flight, result, range, focus, variant, basemap, onli
     setDragging(false);
   }
 
-  function navigate(event: KeyboardEvent<HTMLCanvasElement>) {
+  function navigate(event: KeyboardEvent<HTMLDivElement>) {
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
     const offsets: Record<string, Point> = { ArrowLeft: [60, 0], ArrowRight: [-60, 0], ArrowUp: [0, 60], ArrowDown: [0, -60] };
-    const shift = offsets[event.key];
+    const shift = event.shiftKey ? offsets[event.key] : undefined;
     if (shift) putCamera(moveCamera(camera, ...shift));
     else if (event.key === "+" || event.key === "=") putCamera(zoomCamera(camera, 1));
     else if (event.key === "-") putCamera(zoomCamera(camera, -1));
@@ -233,17 +234,18 @@ export function FlightMap({ flight, result, range, focus, variant, basemap, onli
     segment(ctx, [16, h - 30], [16 + scaleWidth, h - 30], colors.label, 2);
   });
 
-  return <><div className="map-stage">
+  return <><div className="map-stage" onKeyDown={navigate}>
     {basemap && online && <div className="map-tiles" aria-hidden="true">
       {visibleMapTiles(camera, size).map((tile) => <img key={tile.key} src={tile.url} alt="" draggable={false}
         referrerPolicy="strict-origin-when-cross-origin" onError={(event) => { event.currentTarget.hidden = true; }}
         style={{ left: tile.left, top: tile.top, width: tile.size, height: tile.size }} />)}
     </div>}
     <canvas ref={ref} className={"track-map" + (dragging ? " dragging" : "")} role="img" tabIndex={0}
-      aria-label="Mapa letové stopy, deklarované trati a zón. Posun šipkami, přiblížení plus, oddálení minus."
-      onKeyDown={navigate} onPointerDown={(event) => {
+      aria-label="Mapa letové stopy, deklarované trati a zón. Výběr fixu šipkami doleva a doprava, posun mapy se Shiftem."
+      onPointerDown={(event) => {
         if (event.button !== 0 || drag.current) return;
         drag.current = { id: event.pointerId, x: event.clientX, y: event.clientY, camera, moved: false };
+        event.currentTarget.focus({ preventScroll: true });
         event.currentTarget.setPointerCapture(event.pointerId);
       }} onPointerMove={(event) => {
         const started = drag.current;
