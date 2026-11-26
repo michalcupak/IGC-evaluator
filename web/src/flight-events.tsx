@@ -28,6 +28,7 @@ export interface FlightEvent {
   readonly name: string;
   readonly shortName?: string;
   readonly evidence: FixEvidence | null;
+  readonly mapLocation?: Coordinates;
   readonly state: string;
   readonly provisional?: boolean;
   readonly editable?: {
@@ -56,7 +57,7 @@ export function FlightEvents({ events, evidence, calibrated, busy, previewPendin
   previewPending: boolean;
   collapsed: boolean;
   onToggle: () => void;
-  onSelect: (evidence: FixEvidence) => void;
+  onSelect: (evidence: FixEvidence | null, mapLocation?: Coordinates) => void;
   onEvent: (kind: EventKind, index: number | null, status: "confirmed" | "manual_override") => Promise<boolean>;
 }) {
   const tableId = useId();
@@ -104,14 +105,15 @@ export function FlightEvents({ events, evidence, calibrated, busy, previewPendin
       <table className={"event-table" + (collapsed ? " events-collapsed" : "")}>
         {!collapsed && <><colgroup><col /><col className="event-time-col" /><col className="event-height-col" /><col className="event-status-col" /></colgroup>
           <thead><tr><th scope="col">Bod</th><th scope="col">Čas UTC</th><th scope="col">Výška</th><th scope="col">Stav</th></tr></thead></>}
-        {displayed.map(({ name, evidence: item, state, provisional, editable }) => {
+        {displayed.map(({ name, evidence: item, mapLocation, state, provisional, editable }) => {
           const open = !collapsed && !!editable && expanded.has(editable.kind);
           const candidateId = tableId + "-" + editable?.kind;
           const toggleId = candidateId + "-toggle";
           return <tbody className="event-group" key={name}>
             <tr className={[editable?.tone ?? (provisional ? "provisional" : ""), evidence === item && item ? "selected" : ""]
               .filter(Boolean).join(" ")}>
-              <th scope="row">{item ? <button type="button" className="table-button" onClick={() => onSelect(item)}>{name}</button> : name}</th>
+              <th scope="row">{item || mapLocation ? <button type="button" className="table-button"
+                onClick={() => onSelect(item, mapLocation)}>{name}</button> : name}</th>
               {!collapsed && <>
                 <td className="numeric">{item ? evidenceTime(item) : "—"}</td>
                 <td className="numeric">{item ? altitude(item) : "—"}</td>

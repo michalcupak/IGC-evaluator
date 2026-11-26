@@ -35,15 +35,23 @@ test("referenční let lze projít a uloženou revizi zobrazit bez přepočtu", 
   const logger = page.locator(".candidate").filter({ hasText: "Začátek bezmotorového letu z loggeru" });
   await logger.getByRole("button", { name: /08:59:02/ }).click();
   await expect(page.locator(".profile-readout")).toContainText("08:59:02");
+  await expect(page.locator(".map-scale")).toHaveText(/1\s*:\s*50\s*000/);
   const proposals = page.locator(".event-proposals").filter({ has: logger });
   await proposals.getByText("Okolní fixy manévru", { exact: true }).first().click();
   await expect(proposals.getByRole("columnheader", { name: "Směr °" })).toBeVisible();
   await logger.getByRole("button", { name: "Potvrdit", exact: true }).click();
   await expect(eventRow(page, "Vypnutí").getByRole("button", { name: /^Návrhy/ })).toHaveAttribute("aria-expanded", "false");
   await expect(page.locator(".event-table")).toContainText("Potvrzeno");
-  await expect(page.locator(".event-table")).toContainText("VBT");
-  await expect(page.locator(".metric-strip")).toContainText("510,081 km");
-  await page.getByRole("button", { name: /^VBT/ }).click();
+  await expect(page.locator(".metric-strip")).toContainText("Vit Prokop");
+  await expect(page.locator(".metric-strip")).toContainText("VentusC/17m");
+  await expect(page.locator(".metric-strip")).toContainText("OK-7320 · PD");
+  await expect(page.locator(".inspection-grid")).toContainText("510,081 km");
+  await page.locator(".event-table").getByRole("button", { name: /^Cílová páska/ }).click();
+  await expect(page.locator(".profile-readout")).toContainText("15:15:05.435 UTC");
+  await page.locator(".event-table").getByRole("button", { name: /^Startovní páska/ }).click();
+  await expect(page.locator(".map-scale")).toHaveText(/1\s*:\s*50\s*000/);
+  await expect(page.getByRole("slider", { name: "Časová osa celého letu" }))
+    .toHaveAttribute("aria-description", /Výřez 08:56:44–09:11:44 UTC/);
   await expect(page.locator(".profile-point")).toContainText("Interpolovaný průlet");
   await expect(page.getByRole("button", { name: "Označit událost" })).toBeDisabled();
   await page.getByText("Původní B-záznamy", { exact: true }).click();
@@ -73,7 +81,7 @@ test("interpolovaný průlet bez data letu má na ose čas UTC", async ({ page }
   await page.getByRole("slider", { name: "Časová osa celého letu" }).press("ArrowRight");
   await page.getByRole("button", { name: "Označit událost" }).click();
   await page.getByRole("button", { name: "Nastavit vypnutí", exact: true }).click();
-  await page.locator(".event-table").getByRole("button", { name: /^VBT ·/ }).click();
+  await page.locator(".event-table").getByRole("button", { name: /^Startovní páska/ }).click();
   await expect(page.locator(".profile-source")).toContainText("Interpolovaný průlet");
   const clock = /\d{2}:\d{2}:\d{2}\.\d{3} UTC/;
   await expect(page.locator(".profile-readout")).toContainText(clock);

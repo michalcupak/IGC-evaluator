@@ -10,7 +10,9 @@ test("barogram přibližuje čas, posouvá výřez a umožňuje přenést návrh
     const longitude = String(Math.max(0, Math.min(48, second - 12)) * 30).padStart(5, "0");
     return "B" + time + "4900000N016" + longitude + "EA" + String(400 + second).padStart(5, "0") + "00800";
   });
-  const buffer = Buffer.from(["ALXVFAP", "HFDTE090525", ...fixes].join("\r\n"));
+  const declaration = ["C090525070000000000000100", "C0000000N00000000E", "C5000000N01400000ESTART",
+    "C5000000N01430000ECIL", "C0000000N00000000E"];
+  const buffer = Buffer.from(["ALXVFAP", "HFDTE090525", ...declaration, ...fixes].join("\r\n"));
   await (await chooser).setFiles({ name: "rozjezd.igc", mimeType: "application/octet-stream", buffer });
   const roll = eventRow(page, "Začátek rozjezdu");
   await expect(roll).toContainText("08:00:12");
@@ -64,14 +66,13 @@ test("barogram přibližuje čas, posouvá výřez a umožňuje přenést návrh
   await page.mouse.wheel(0, -150);
   await expect(panel).toContainText("Přiblížený úsek");
   const wheelSpan = (await timeline.locator(".timeline-window").boundingBox())!.width / (await timeline.boundingBox())!.width;
-  expect(wheelSpan).toBeGreaterThan(.83);
-  expect(wheelSpan).toBeLessThan(.97);
+  expect(wheelSpan).toBeCloseTo(.74, 2);
   await page.mouse.down();
   await page.mouse.move(plotX(.3), y, { steps: 4 });
   await page.mouse.up();
   await expect(timeline).toHaveAttribute("aria-valuenow", "60");
   await page.mouse.click(plotX(.5), y);
-  expect(Number(await timeline.getAttribute("aria-valuenow"))).toBeGreaterThan(40);
+  expect(Number(await timeline.getAttribute("aria-valuenow"))).toBeGreaterThan(45);
 
   await panel.getByRole("button", { name: "Oddálit barogram" }).click();
   await page.mouse.click(plotX(.125), y);
@@ -119,6 +120,31 @@ test("barogram přibližuje čas, posouvá výřez a umožňuje přenést návrh
   const mapPanel = page.locator("#flight-map");
   const charts = mapPanel.locator(".flight-charts");
   const events = mapPanel.getByRole("region", { name: "Události", exact: true });
+  await mapPanel.getByRole("button", { name: "Celý let", exact: true }).click();
+  await timeline.scrollIntoViewIfNeeded();
+  const axisWidth = (await timeline.boundingBox())!.width;
+  async function dragEdge(edge: "start" | "end", fraction: number) {
+    const handle = (await timeline.locator(".timeline-edge." + edge).boundingBox())!;
+    const x = handle.x + handle.width / 2;
+    const y = handle.y + handle.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + axisWidth * fraction, y, { steps: 4 });
+    await page.mouse.up();
+  }
+  await dragEdge("start", .125);
+  await expect(timeline).toHaveAttribute("aria-description", /Výřez 08:00:10–08:01:20 UTC/);
+  await dragEdge("end", -.2);
+  await expect(timeline).toHaveAttribute("aria-description", /Výřez 08:00:10–08:01:04 UTC/);
+  await expect(timeline).toHaveAttribute("aria-valuenow", "50");
+  for (const title of ["Startovní páska", "Cílová páska"]) {
+    const tape = events.getByRole("row").filter({ hasText: title });
+    await expect(tape).toContainText("Průlet nedoložen");
+    await tape.getByRole("button", { name: new RegExp("^" + title) }).click();
+    await expect(mapPanel.locator(".map-scale")).toHaveText(/1\s*:\s*50\s*000/);
+    await expect(timeline).toHaveAttribute("aria-valuenow", "50");
+    await expect(timeline).toHaveAttribute("aria-description", /Výřez 08:00:10–08:01:04 UTC/);
+  }
   await page.setViewportSize({ width: 1600, height: 960 });
   const viewportWidth = await page.evaluate(() => document.documentElement.clientWidth);
   const header = page.locator(".shell-header .shell");
@@ -221,8 +247,13 @@ test("mapa s barogramem podporuje dlaždice, ovládání a celou obrazovku", asy
   await expect(timeline).toHaveAttribute("aria-valuenow", "1");
   await panel.getByRole("button", { name: "Okolí bodu" }).click();
   await expect(timeline).toHaveAttribute("aria-description", /Výřez 08:53:53–09:08:53 UTC/);
+  const scale = panel.locator(".map-scale");
+  await expect(scale).toHaveText(/1\s*:\s*50\s*000/);
+  await panel.getByRole("button", { name: "Přiblížit mapu" }).click();
+  await expect(scale).toHaveText(/1\s*:\s*25\s*000/);
   await page.keyboard.press("ArrowRight");
   await expect(timeline).toHaveAttribute("aria-valuenow", "2");
+  await expect(scale).toHaveText(/1\s*:\s*25\s*000/);
   const mark = panel.locator(".map-heading").getByRole("button", { name: "Označit událost" });
   const enter = panel.getByRole("button", { name: "Celá obrazovka", exact: true });
   expect(await mark.evaluate((element) => getComputedStyle(element.parentElement!).borderInlineStartWidth)).toBe("1px");

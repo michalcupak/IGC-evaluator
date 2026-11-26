@@ -4,6 +4,7 @@ import type { Point } from "./plot-canvas.js";
 export const tileSize = 256;
 export const mercatorLatitudeLimit = 85.05112878;
 const equatorM = 40_075_016.686;
+const cssPixelM = .0254 / 96;
 const minZoom = 1;
 const maxZoom = 19;
 
@@ -59,6 +60,16 @@ export function zoomCamera(camera: MapCamera, change: number, dx = 0, dy = 0): M
 export function pixelsPerMetre(worldY: number, zoom: number) {
   const latitude = Math.atan(Math.sinh(Math.PI * (1 - 2 * worldY)));
   return worldSize(zoom) / (equatorM * Math.cos(latitude));
+}
+
+export function cameraAtScale(coordinates: Coordinates, denominator: number): MapCamera {
+  const center = mercator(coordinates);
+  const zoom = Math.log2(1 / (cssPixelM * denominator * pixelsPerMetre(center[1], 0)));
+  return { center, zoom: clamp(zoom, minZoom, maxZoom) };
+}
+
+export function mapScaleDenominator({ center, zoom }: MapCamera) {
+  return Math.round(1 / (cssPixelM * pixelsPerMetre(center[1], zoom)));
 }
 
 export function visibleMapTiles(camera: MapCamera, [width, height]: Point) {

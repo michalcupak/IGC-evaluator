@@ -6,9 +6,9 @@ import { destinationWgs84, type Coordinates } from "../../src/geodesy.js";
 import type { IgcFix } from "../../src/igc.js";
 import { diamondProfile } from "../../src/m3-rules.js";
 import type { DistanceVariant } from "../../src/performance-distance.js";
-import type { Focus, WindowRange } from "./flight-plots.js";
+import type { Focus } from "./flight-plots.js";
 import type { FlightData } from "./flight-worker.js";
-import { clamp, fitMap, mercator, moveCamera, pixelsPerMetre, screenPoint, visibleMapTiles,
+import { cameraAtScale, clamp, fitMap, mapScaleDenominator, mercator, moveCamera, pixelsPerMetre, screenPoint, visibleMapTiles,
   worldSize, zoomCamera, type MapCamera } from "./map-tiles.js";
 import { dot, drawSeries, segment, useCanvasDrawing, useCanvasSize, type Point } from "./plot-canvas.js";
 
@@ -19,6 +19,8 @@ const scaleSteps = [2_000_000, 1_000_000, 500_000, 200_000, 100_000, 50_000, 20_
   10_000, 5000, 2000, 1000, 500, 200, 100, 50, 20, 10, 5];
 const emptyRoute: readonly { coordinates: Coordinates; name: string }[] = [];
 const mapSectorRayM = 10_000;
+const nearbyMapScale = 50_000;
+const scaleNumber = new Intl.NumberFormat("cs-CZ");
 
 function path(ctx: CanvasRenderingContext2D, points: readonly Point[], wrapJump: number) {
   ctx.beginPath();
@@ -30,8 +32,8 @@ function path(ctx: CanvasRenderingContext2D, points: readonly Point[], wrapJump:
   }
 }
 
-export function FlightMap({ flight, result, range, focus, variant, basemap, online, onFix }:
-  { flight: FlightData; result: EvaluationSnapshot; range: WindowRange | null; focus: Focus | null;
+export function FlightMap({ flight, result, target, focus, variant, basemap, online, onFix }:
+  { flight: FlightData; result: EvaluationSnapshot; target: Coordinates | null; focus: Focus | null;
     variant?: DistanceVariant | null; basemap: boolean; online: boolean; onFix: (fix: IgcFix) => void }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const size = useCanvasSize(ref);
@@ -71,24 +73,22 @@ export function FlightMap({ flight, result, range, focus, variant, basemap, onli
     shapes.line.some(([x, y], index) => x !== declarationLine[index]![0] || y !== declarationLine[index]![1]));
 
   const allPoints = useMemo(() => flight.fixes.filter(isPositionFix).map((fix) => ({ fix, world: mercator(fix.coordinates) })), [flight.fixes]);
-  const nearby = useMemo(() => range ? allPoints.filter(({ fix }) =>
-    fix.time.elapsedSeconds >= range[0] && fix.time.elapsedSeconds <= range[1]) : allPoints, [allPoints, range]);
-  const fitted = useMemo(() => fitMap(nearby.map((point) => point.world),
-    range && nearby.length ? [] : [...declarationLine, ...shapes.line], size), [nearby, range, declarationLine, shapes, size]);
+  const fitted = useMemo(() => target ? cameraAtScale(target, nearbyMapScale) : fitMap(allPoints.map((point) => point.world),
+    [...declarationLine, ...shapes.line], size), [allPoints, target, declarationLine, shapes, size]);
   const routeKey = useMemo(() => JSON.stringify([shapes.line, variant?.startKind, variant?.finishKind]), [shapes, variant]);
-  const [custom, setCustom] = useState<{ range: WindowRange | null; routeKey: string; camera: MapCamera }>();
-  const camera = custom?.range === range && custom.routeKey === routeKey ? custom.camera : fitted;
+  const [custom, setCustom] = useState<{ target: Coordinates | null; routeKey: string; camera: MapCamera }>();
+  const camera = custom?.target === target && custom.routeKey === routeKey ? custom.camera : fitted;
   const [dragging, setDragging] = useState(false);
   const drag = useRef<{ id: number; x: number; y: number; camera: MapCamera; moved: boolean } | null>(null);
-  const controls = useRef({ camera, size, range, routeKey });
-  useEffect(() => { controls.current = { camera, size, range, routeKey }; }, [camera, size, range, routeKey]);
+  const controls = useRef({ camera, size, target, routeKey });
+  useEffect(() => { controls.current = { camera, size, target, routeKey }; }, [camera, size, target, routeKey]);
   useEffect(() => {
     const view = controls.current;
     const [width, height] = view.size;
     if (!focus?.coordinates || !width || !height) return;
     const [x, y] = screenPoint(mercator(focus.coordinates), view.camera, view.size);
     if (x < 0 || x > width || y < 0 || y > height) {
-      setCustom({ range: view.range, routeKey: view.routeKey, camera: moveCamera(view.camera, width / 2 - x, height / 2 - y) });
+      setCustom({ target: view.target, routeKey: view.routeKey, camera: moveCamera(view.camera, width / 2 - x, height / 2 - y) });
     }
   }, [focus]);
   useEffect(() => {
@@ -100,8 +100,8 @@ export function FlightMap({ flight, result, range, focus, variant, basemap, onli
       const current = controls.current;
       const pixels = event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? 160 : 1);
       setCustom((previous) => {
-        const base = previous?.range === current.range && previous.routeKey === current.routeKey ? previous.camera : current.camera;
-        return { range: current.range, routeKey: current.routeKey, camera: zoomCamera(base, clamp(-pixels / 260, -1, 1),
+        const base = previous?.target === current.target && previous.routeKey === current.routeKey ? previous.camera : current.camera;
+        return { target: current.target, routeKey: current.routeKey, camera: zoomCamera(base, clamp(-pixels / 260, -1, 1),
           event.clientX - bounds.left - current.size[0] / 2, event.clientY - bounds.top - current.size[1] / 2) };
       });
     }
@@ -109,7 +109,7 @@ export function FlightMap({ flight, result, range, focus, variant, basemap, onli
     return () => canvas.removeEventListener("wheel", wheel);
   }, []);
 
-  const putCamera = (next: MapCamera) => setCustom({ range, routeKey, camera: next });
+  const putCamera = (next: MapCamera) => setCustom({ target, routeKey, camera: next });
   function select(target: Point) {
     let closest: IgcFix | undefined;
     let best = 26 ** 2;
@@ -267,6 +267,7 @@ export function FlightMap({ flight, result, range, focus, variant, basemap, onli
       {shapes.tapes[1]?.length ? <span className="finish">Cílová páska</span> : null}
       {shapes.turns.length ? <span className="cylinder">Cylindr</span> : null}
       {shapes.turns.some(({ rays }) => rays.length) && <span className="sector">Sektor</span>}
+      <span className="plot-unit map-scale">1 : {scaleNumber.format(mapScaleDenominator(camera))}</span>
     </div>
   </>;
 }

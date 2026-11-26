@@ -88,7 +88,7 @@ input[type="checkbox"], input[type="range"] { accent-color: var(--accent); }
 .metric-strip > div { display: grid; align-content: start; gap: 6px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); padding: 14px; }
 .metric-strip > div > span { color: var(--muted); font-size: .75rem; font-weight: 630; }
 .metric-strip strong { font-size: clamp(1.28rem, 2.5vw, 1.9rem); line-height: 1.05; font-variant-numeric: tabular-nums; letter-spacing: -.06em; }
-.metric-strip strong.text-metric { font-size: clamp(.96rem, 1.6vw, 1.21rem); letter-spacing: -.035em; }
+.metric-strip strong.text-metric { font-size: clamp(.96rem, 1.6vw, 1.21rem); letter-spacing: -.035em; overflow-wrap: anywhere; }
 .used-rules { display: grid; gap: 4px; padding: 0; margin: 2px 0 0; list-style: none; }
 .used-rules li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 8px; }
 .metric-strip .used-rules strong { font-size: .89rem; letter-spacing: 0; }
@@ -186,12 +186,15 @@ input[type="checkbox"], input[type="range"] { accent-color: var(--accent); }
   padding: 5px 14px 7px; border-top: 1px solid var(--border); }
 .timeline-controls > button { min-width: 32px; min-height: 32px; font-size: 1.05rem; line-height: 1; }
 .flight-timeline { display: grid; min-width: 0; font-size: .71rem; color: var(--muted); }
-.timeline-track { position: relative; height: 30px; cursor: crosshair; touch-action: none; border-radius: 4px; }
+.timeline-track { position: relative; height: 30px; margin-inline: 7px; cursor: crosshair; touch-action: none; border-radius: 4px; }
 .timeline-rail, .timeline-window { position: absolute; inset-block: 9px; border-radius: 4px; }
 .timeline-rail { inset-inline: 0; background: #e0e8e1; }
 .timeline-window { border: 1px solid #729e88; background: #98bcaa; }
 .timeline-window.pannable { cursor: grab; }
-.timeline-fix { position: absolute; inset-block: 4px; width: 4px; transform: translateX(-50%);
+.timeline-edge { position: absolute; inset-block: 7px; width: 7px; border: 1px solid #729e88; border-radius: 3px;
+  background: #d0e1d6; cursor: ew-resize; }
+.timeline-edge.start { transform: translateX(-100%); }
+.timeline-fix { position: absolute; z-index: 1; inset-block: 4px; width: 4px; transform: translateX(-50%);
   border-radius: 2px; background: #923a20; cursor: ew-resize; }
 .timeline-fix::before { content: ""; position: absolute; inset: -4px -8px; }
 .timeline-labels { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 3px 9px; }

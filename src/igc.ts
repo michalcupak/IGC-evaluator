@@ -239,7 +239,7 @@ function parseRecorder(aRecord: IgcRecord | null, headers: readonly IgcRecord[])
   };
 }
 
-function headerValue(headers: readonly IgcRecord[], code: string): string | null {
+export function headerValue(headers: readonly IgcRecord[], code: string): string | null {
   const line = headers.find(({ raw }) => raw.slice(2, 5) === code)?.raw;
   if (!line) return null;
   const separator = line.indexOf(":", 5);

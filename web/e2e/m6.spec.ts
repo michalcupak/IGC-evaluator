@@ -132,6 +132,7 @@ test("přehled výkonů propojuje fixy s barogramem a obnovuje volby z JSON", as
   await expect(details).toContainText("Původní tlakové výšky");
   await details.getByRole("button", { name: /Dolní bod převýšení/ }).click();
   await expect(page.locator(".profile-panel")).toContainText("Přiblížený úsek");
+  await expect(page.locator(".map-scale")).toHaveText(/1\s*:\s*50\s*000/);
   await expect(page.locator(".profile-point")).toContainText("Zaznamenaný fix");
 
   const downloading = page.waitForEvent("download");

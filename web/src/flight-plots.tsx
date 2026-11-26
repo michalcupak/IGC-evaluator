@@ -17,6 +17,8 @@ export interface Focus {
 }
 export type WindowRange = readonly [from: number, to: number];
 export interface ProfileEvent { elapsed: number; name: string; shortName: string; time: string; proposed: boolean }
+type TimelineDrag = { kind: "fix"; elapsed: number | null } | { kind: "window" | "start" | "end"; range: WindowRange };
+const minimumWindowSeconds = 5;
 
 export function fixFocus(fix: IgcFix): Focus {
   return { fixIndex: fix.index, elapsed: fix.time?.elapsedSeconds ?? null,
@@ -45,6 +47,7 @@ export function FlightTimeline({ timed, fixCount, range, focus, focusTime, onFix
   const start = first?.elapsedSeconds ?? 0;
   const end = timed.at(-1)?.time.elapsedSeconds ?? start;
   const duration = end - start;
+  const minimumSpan = Math.min(minimumWindowSeconds, duration);
   const offset = (first?.secondsOfDay ?? 0) - start;
   const relative = (time: number) => duration ? clamp((time - start) / duration, 0, 1) : 0;
   const from = range?.[0] ?? start;
@@ -52,17 +55,42 @@ export function FlightTimeline({ timed, fixCount, range, focus, focusTime, onFix
   const extent = first ? timeLabel(from, offset, true) + "–" + timeLabel(to, offset, true) + " UTC" : null;
   const index = focus?.fixIndex ?? 0;
   const marker = focus?.elapsed ?? null;
-  const gesture = useRef<{ pointer: number; x: number; width: number; marker: number | null; window: WindowRange | null; moved: boolean } | null>(null);
+  const gesture = useRef<{ pointer: number; x: number; width: number; action: TimelineDrag; moved: boolean } | null>(null);
+
+  function showWindow(nextFrom: number, nextTo: number) {
+    onRange(nextFrom === start && nextTo === end ? null : [nextFrom, nextTo]);
+  }
 
   function moveWindow(window: WindowRange, delta: number) {
     const span = window[1] - window[0];
     const next = clamp(window[0] + delta, start, end - span);
-    onRange([next, next + span]);
+    showWindow(next, next + span);
+  }
+
+  function resizeWindow(window: WindowRange, edge: "start" | "end", delta: number) {
+    const [left, right] = window;
+    if (edge === "start") showWindow(clamp(left + delta, start, right - minimumSpan), right);
+    else showWindow(left, clamp(right + delta, left + minimumSpan, end));
   }
 
   function selectAt(time: number) {
     const fix = nearestFix(timed, clamp(time, start, end));
     if (fix) onFix(fix.index);
+  }
+
+  function moveDrag(event: PointerEvent<HTMLDivElement>) {
+    const active = gesture.current;
+    if (!active || active.pointer !== event.pointerId) return false;
+    const dx = event.clientX - active.x;
+    if (!active.moved && Math.abs(dx) < 4) return false;
+    active.moved = true;
+    const delta = dx / active.width * duration;
+    const { action } = active;
+    if (action.kind === "window") moveWindow(action.range, delta);
+    else if (action.kind === "start" || action.kind === "end") resizeWindow(action.range, action.kind, delta);
+    else if (action.kind === "fix") selectAt(action.elapsed !== null ? action.elapsed + delta
+      : start + (event.clientX - event.currentTarget.getBoundingClientRect().left) / active.width * duration);
+    return true;
   }
 
   return <div className="timeline-controls">
@@ -75,8 +103,13 @@ export function FlightTimeline({ timed, fixCount, range, focus, focusTime, onFix
         onKeyDown={(event) => {
           if (event.altKey || event.ctrlKey || event.metaKey) return;
           if (event.shiftKey) {
-            if (!range || (event.key !== "ArrowLeft" && event.key !== "ArrowRight")) return;
-            moveWindow(range, (range[1] - range[0]) * (event.key === "ArrowLeft" ? -.1 : .1));
+            if (range && (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
+              moveWindow(range, (to - from) * (event.key === "ArrowLeft" ? -.1 : .1));
+            } else if (duration > minimumSpan && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
+              const span = clamp((to - from) * (event.key === "ArrowUp" ? .8 : 1 / .8), minimumSpan, duration);
+              const left = clamp((from + to - span) / 2, start, end - span);
+              showWindow(left, left + span);
+            } else return;
           } else if (event.key === "Home") onFix(0);
           else if (event.key === "End") onFix(fixCount - 1);
           else if (event.key === "ArrowUp") onFix(Math.min(index + 1, fixCount - 1));
@@ -90,26 +123,26 @@ export function FlightTimeline({ timed, fixCount, range, focus, focusTime, onFix
           if (!first) return;
           const { left, width } = track.getBoundingClientRect();
           if (!width) return;
-          const time = start + (event.clientX - left) / width * duration;
-          const grabbedFix = marker !== null && Math.abs(event.clientX - left - relative(marker) * width) <=
-            (event.pointerType === "touch" ? 15 : 10);
-          gesture.current = { pointer: event.pointerId, x: event.clientX, width, marker: grabbedFix ? marker : null,
-            window: !grabbedFix && range && time >= from && time <= to ? range : null, moved: false };
+          event.preventDefault();
+          const x = event.clientX - left;
+          const hit = event.pointerType === "touch" ? 15 : 10;
+          const grabbedFix = marker !== null && Math.abs(x - relative(marker) * width) <= hit;
+          const fromX = relative(from) * width;
+          const toX = relative(to) * width;
+          const startDistance = Math.abs(x - fromX);
+          const endDistance = Math.abs(x - toX);
+          let action: TimelineDrag;
+          if (grabbedFix) action = { kind: "fix", elapsed: marker };
+          else if (range && x > fromX && x < toX) action = { kind: "window", range };
+          else if (duration > minimumSpan && Math.min(startDistance, endDistance) <= hit) {
+            action = { kind: startDistance <= endDistance ? "start" : "end", range: [from, to] };
+          } else action = { kind: "fix", elapsed: null };
+          gesture.current = { pointer: event.pointerId, x: event.clientX, width, action, moved: false };
           track.setPointerCapture(event.pointerId);
-        }} onPointerMove={(event) => {
+        }} onPointerMove={moveDrag} onPointerUp={(event) => {
           const active = gesture.current;
           if (!active || active.pointer !== event.pointerId) return;
-          const dx = event.clientX - active.x;
-          if (!active.moved && Math.abs(dx) < 4) return;
-          active.moved = true;
-          const delta = dx / active.width * duration;
-          if (active.window) moveWindow(active.window, delta);
-          else selectAt(active.marker !== null ? active.marker + delta
-            : start + (event.clientX - event.currentTarget.getBoundingClientRect().left) / active.width * duration);
-        }} onPointerUp={(event) => {
-          const active = gesture.current;
-          if (!active || active.pointer !== event.pointerId) return;
-          if (!active.moved && active.marker === null) {
+          if (!moveDrag(event) && (active.action.kind === "window" || (active.action.kind === "fix" && active.action.elapsed === null))) {
             const { left } = event.currentTarget.getBoundingClientRect();
             selectAt(start + (event.clientX - left) / active.width * duration);
           }
@@ -118,6 +151,10 @@ export function FlightTimeline({ timed, fixCount, range, focus, focusTime, onFix
         <span className="timeline-rail" />
         {extent && <span className={"timeline-window" + (range ? " pannable" : "")} title={extent}
           style={{ left: range ? relative(from) * 100 + "%" : 0, right: range ? (1 - relative(to)) * 100 + "%" : 0 }} />}
+        {duration > minimumSpan && <>
+          <span className="timeline-edge start" title="Začátek výřezu" style={{ left: relative(from) * 100 + "%" }} />
+          <span className="timeline-edge end" title="Konec výřezu" style={{ left: relative(to) * 100 + "%" }} />
+        </>}
         {marker !== null && <span className="timeline-fix" title={focusTime ?? undefined} style={{ left: relative(marker) * 100 + "%" }} />}
       </div>
       {first ? <div className="timeline-labels numeric" aria-hidden="true">
@@ -238,7 +275,7 @@ export function FlightProfile({ timed, range, focus, calibration, terrain, terra
   }
 
   function zoom(scale: number, fraction: number) {
-    const span = clamp(duration * scale, Math.min(5, fullDuration), fullDuration);
+    const span = clamp(duration * scale, Math.min(minimumWindowSeconds, fullDuration), fullDuration);
     positionWindow(start + (duration - span) * fraction, span);
     setHover(null);
   }
@@ -253,8 +290,7 @@ export function FlightProfile({ timed, range, focus, calibration, terrain, terra
       event.preventDefault();
       const bounds = canvas!.getBoundingClientRect();
       const fraction = clamp((event.clientX - bounds.left - plotLeft) / plotWidth(bounds.width), 0, 1);
-      const pixels = event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? bounds.height : 1);
-      wheelAction.current(Math.exp(clamp(pixels, -180, 180) / 1200), fraction);
+      wheelAction.current(event.deltaY < 0 ? .74 : 1 / .74, fraction);
     }
     canvas.addEventListener("wheel", wheel, { passive: false });
     return () => canvas.removeEventListener("wheel", wheel);
@@ -357,7 +393,7 @@ export function FlightProfile({ timed, range, focus, calibration, terrain, terra
 
   const elevation = focus?.kind === "recorded" ? terrain.elevations.get(focus.fixIndex) : undefined;
   const anchor = focus?.elapsed == null ? .5 : clamp((focus.elapsed - start) / duration, 0, 1);
-  const canZoomIn = duration > Math.min(5, fullDuration);
+  const canZoomIn = duration > Math.min(minimumWindowSeconds, fullDuration);
   const hovered = hover === null ? [] : markers.filter((marker) => Math.abs(x(marker.elapsed, size[0]) - hover) < 7);
   return <>
     <div className="profile-stage">

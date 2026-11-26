@@ -1,20 +1,38 @@
 import type { EvaluationSnapshot } from "../../src/evaluation.js";
+import type { Coordinates } from "../../src/geodesy.js";
+import type { ImportedIgc } from "../../src/igc.js";
 import type { PerformancePreview } from "../../src/performance-preview.js";
 import type { FixEvidence, FlightEvent } from "./flight-events.js";
 
 type Course = EvaluationSnapshot["claims"][number]["course"];
+type TapeCandidate = { evidence: FixEvidence; status: string; eligibility?: string };
 
-function coursePoints(course: Course | undefined, selections: EvaluationSnapshot["selections"]["course"], provisional: boolean) {
-  if (!course || !("route" in course) || !course.route) return [];
-  const route = course.route;
+export const eligibilityLabels: Record<string, string> = {
+  before_release: "Před vypnutím", after_end: "Po konci úseku", eligible: "Použitelné", in_window: "V úseku",
+  needs_position_review: "Rozporné polohy", needs_gap_review: "Mezera k posouzení", release_required: "Čeká na vypnutí",
+  no_complete_route: "Bez navazující trati", before_required_turnpoints: "Před dosažením obou OB",
+};
+
+function tapeEvent(kind: "start" | "finish", point: { name: string; coordinates: Coordinates }, crossing: TapeCandidate | undefined,
+  provisional: boolean): FlightEvent {
+  const title = kind === "start" ? "Startovní páska" : "Cílová páska";
+  const limitation = crossing?.eligibility && crossing.eligibility !== "eligible" ? eligibilityLabels[crossing.eligibility] : undefined;
+  const state = !crossing ? "Průlet nedoložen" : limitation ??
+    (provisional ? "Návrh" : crossing.status === "manual_override" ? "Ruční volba" : "Kandidát");
+  return { name: point.name ? title + " · " + point.name : title, shortName: kind === "start" ? "VBT" : "KBT",
+    evidence: crossing?.evidence ?? null, mapLocation: point.coordinates, state, provisional: !!crossing && provisional };
+}
+
+function coursePoints(course: Course | undefined, declaration: ImportedIgc["originalDeclaration"],
+  selections: EvaluationSnapshot["selections"]["course"], provisional: boolean) {
+  const route = (course && "route" in course ? course.route : undefined) ?? declaration?.route;
+  if (!route || route.length < 2) return [];
   const name = (index: number) => route[index]?.name;
-  const points: FlightEvent[] = [];
-  const picked = course.selected;
-  const start = picked?.start ?? ("startCandidates" in course ? course.startCandidates?.find((candidate) =>
-    (selections.startId === null || candidate.id === selections.startId) &&
-    (candidate.eligibility === "eligible" || candidate.eligibility === "no_complete_route")) : undefined);
-  if (start) points.push({ name: "VBT · " + (name(0) ?? "Start"), shortName: "VBT", evidence: start.evidence,
-    state: provisional ? "Návrh" : start.status === "manual_override" ? "Ruční volba" : "Kandidát", provisional });
+  const picked = course?.selected;
+  const starts = course && "startCandidates" in course ? course.startCandidates?.filter(({ id }) =>
+    selections.startId === null || id === selections.startId) ?? [] : [];
+  const start = picked?.start ?? starts.find(({ eligibility }) => eligibility === "eligible" || eligibility === "no_complete_route") ?? starts[0];
+  const points = [tapeEvent("start", route[0]!, start, provisional)];
 
   if (picked) {
     for (const turn of picked.turnpoints) {
@@ -23,7 +41,7 @@ function coursePoints(course: Course | undefined, selections: EvaluationSnapshot
       points.push({ name: "OB " + turn.declarationIndex + " · " + turn.waypoint.name, shortName: "OB " + turn.declarationIndex,
         evidence: turn.selected, state: provisional ? "Návrh · " + zone : zone, provisional });
     }
-  } else if ("incompleteObservations" in course) {
+  } else if (course && "incompleteObservations" in course) {
     course.incompleteObservations?.forEach(({ firstCylinderEntry, firstSectorEntry }, index) => {
       const cylinderFirst = firstCylinderEntry &&
         (!firstSectorEntry || firstCylinderEntry.elapsedSeconds < firstSectorEntry.elapsedSeconds);
@@ -35,22 +53,18 @@ function coursePoints(course: Course | undefined, selections: EvaluationSnapshot
     });
   }
 
-  const finish = picked?.finish ?? ("finishCandidates" in course ? course.finishCandidates?.find((candidate) =>
-    (selections.finishId === null || candidate.id === selections.finishId) &&
-    (candidate.eligibility === "eligible" || candidate.eligibility === "before_required_turnpoints")) : undefined);
-  if (finish) points.push({
-    name: (picked ? "KBT · " : "Průlet cílovou páskou · ") + (route.at(-1)?.name ?? "Cíl"),
-    shortName: picked ? "KBT" : "Cílová páska", evidence: finish.evidence,
-    state: provisional ? "Návrh" : !picked ? "Trať nedoložena" : finish.status === "manual_override" ? "Ruční volba" : "Kandidát",
-    provisional,
-  });
+  const finishes = course && "finishCandidates" in course ? course.finishCandidates?.filter(({ id }) =>
+    selections.finishId === null || id === selections.finishId) ?? [] : [];
+  const finish = picked?.finish ?? finishes.find(({ eligibility }) => eligibility === "eligible" || eligibility === "before_required_turnpoints") ?? finishes[0];
+  points.push(tapeEvent("finish", route.at(-1)!, finish, provisional));
   return points;
 }
 
-export function flightEventPoints(result: EvaluationSnapshot, preview: PerformancePreview | null, manual: readonly FlightEvent[]) {
+export function flightEventPoints(result: EvaluationSnapshot, preview: PerformancePreview | null, manual: readonly FlightEvent[],
+  declaration: ImportedIgc["originalDeclaration"]) {
   const provisional = !!preview?.assumptions.some(({ kind }) => kind !== "rollStart");
   const stats = provisional ? preview!.statistics : result.statistics;
-  const crossings = coursePoints(provisional ? preview!.course : result.claims[0]?.course, result.selections.course, provisional);
+  const crossings = coursePoints(provisional ? preview!.course : result.claims[0]?.course, declaration, result.selections.course, provisional);
   const points: FlightEvent[] = [...manual.slice(0, 2), ...crossings, ...manual.slice(2)];
   const state = provisional ? "Návrh · statistika" : "Statistika";
   if (stats.gain?.selected) points.push(
