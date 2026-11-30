@@ -310,7 +310,7 @@ export function FlightView({ flight, result, preview, previewPending, calibratio
       </div>
     </section>
 
-    <PerformancePanel results={result.performances} preview={preview} previewPending={previewPending}
+    <PerformancePanel results={result.performances} declaration={result.originalDeclaration} preview={preview} previewPending={previewPending}
       missingRelease={!selectedEvents.release && !releaseSuggestion}
       choices={selections.performances} busy={busy}
       focusedFixIndex={canUseFix ? fix!.index : null}
@@ -360,7 +360,8 @@ export function FlightView({ flight, result, preview, previewPending, calibratio
           <div className="form-note">Největší vzdálenost <strong>{fmt(result.statistics.farthest?.distanceM == null
             ? null : result.statistics.farthest.distanceM / 1000, "km")}</strong></div>
           {course && "startCandidates" in course && (["start", "finish"] as const).map((kind) => {
-            const candidates = (kind === "start" ? course.startCandidates : course.finishCandidates) ?? [];
+            const candidates = ((kind === "start" ? course.startCandidates : course.finishCandidates) ?? [])
+              .filter(({ eligibility }) => eligibility !== "equivalent_crossing");
             const field = kind === "start" ? "startId" : "finishId";
             const label = kind === "start" ? "Startovní páska" : "Cílová páska";
             const choose = (id: string | null) => onChange({ ...selections, course: { ...selections.course, [field]: id } });

@@ -1,6 +1,6 @@
 import type { EvaluationSelections } from "./evaluation.js";
 import type { releaseProposals } from "./flight-analysis.js";
-import { conflictingPositionTimes, coveredDuplicatePositionEnds, isTimedFix, recordedEvidence,
+import { conflictingPositionTimes, coveredDuplicatePositionEnds, isTimedFix, recordedEvidence, shortClockAnomalies,
   type Heights, type PositionFix, type TimedFix } from "./flight-evidence.js";
 import { distanceWgs84M } from "./geodesy.js";
 import type { IgcFix } from "./igc.js";
@@ -63,9 +63,12 @@ interface MotionPhase {
 function motionPhases(positions: readonly PositionFix[], fixes: readonly IgcFix[]) {
   const phases: MotionPhase[] = [];
   const conflicts = conflictingPositionTimes(positions);
-  const samples = positions.filter((fix, index) => index === 0 ||
-    fix.time.elapsedSeconds !== positions[index - 1]!.time.elapsedSeconds);
-  const covered = coveredDuplicatePositionEnds(samples, fixes);
+  const clockAnomalies = shortClockAnomalies(fixes);
+  const samples = positions.filter((fix, index) => {
+    const time = fix.time.elapsedSeconds;
+    return !(conflicts.has(time) && clockAnomalies.has(time)) && time !== positions[index - 1]?.time.elapsedSeconds;
+  });
+  const covered = coveredDuplicatePositionEnds(samples, fixes, clockAnomalies);
   for (let index = 1; index < samples.length; index++) {
     const before = samples[index - 1]!;
     const after = samples[index]!;

@@ -1,9 +1,9 @@
 import type { ConfirmedCalibration } from "./calibration.js";
-import { firstSectionEnd, gapSummary, positionGapTimes, requirePosition } from "./flight-analysis.js";
-import { conflictingPositionTimes, coveredDuplicatePositionEnds, fixReference, isCoveredFixTime, isPositionFix, isTimedFix, recordedEvidence,
-  type Heights, type PositionFix, type TimedFix } from "./flight-evidence.js";
+import { continuityWarning, continuityWarnings, firstSectionEnd, gapSummary, positionGapTimes, requirePosition } from "./flight-analysis.js";
+import { conflictingPositionTimes, coveredDuplicatePositionEnds, delayedFixEvidence, fixReference, isCoveredFixTime, isPositionFix, isTimedFix,
+  positionProofLine, recordedEvidence, shortClockAnomalies, type Heights, type PositionFix, type TimedFix } from "./flight-evidence.js";
 import type { ImportedIgc } from "./igc.js";
-import { diamondProfile } from "./m3-rules.js";
+import { diamondProfile, pressureCeilingTimes, reachesPressureCeiling } from "./m3-rules.js";
 import { compareDistance, compareMeasuredDistance, declaredDistances, releaseDistances, type DistanceTrack, type DistanceVariant,
   type HeightSource, type PerformancePoint, type PointEvidence } from "./performance-distance.js";
 
@@ -41,11 +41,6 @@ export const performanceOutcomeNotes = {
   beyondHeightLossLimit: "Výšková ztráta překračuje mez pro trať do 100 km.",
 } as const;
 
-function lineBounds(point: PointEvidence) {
-  return point.kind === "recorded" ? [point.lineNumber, point.lineNumber] as const
-    : [point.before.lineNumber, point.after.lineNumber] as const;
-}
-
 function sourceFixes(point: PointEvidence) {
   if (point.kind === "recorded") return [point];
   return point.fraction === 0 ? [point.before] : point.fraction === 1 ? [point.after] : [point.before, point.after];
@@ -65,7 +60,9 @@ function conflictingHeightTimes(fixes: readonly TimedFix[], field: "pressureM" |
   return conflicts;
 }
 
-function allSourceTimesCovered(flight: ImportedIgc, release: TimedFix, bound: TimedFix, samples: readonly TimedFix[]) {
+function allSourceTimesCovered(flight: ImportedIgc, release: TimedFix, bound: TimedFix, samples: readonly TimedFix[],
+  delayedTimes: ReadonlyMap<number, number>,
+) {
   let nextSample = 0;
   for (let index = release.index + 1; index < bound.index; index++) {
     const fix = flight.fixes[index]!;
@@ -73,7 +70,7 @@ function allSourceTimesCovered(flight: ImportedIgc, release: TimedFix, bound: Ti
     while (nextSample < samples.length && samples[nextSample]!.index < index) nextSample++;
     const before = samples[nextSample - 1];
     const after = samples[nextSample];
-    if (!before || !after || !isCoveredFixTime(fix, before, after)) return false;
+    if (!before || !after || !isCoveredFixTime(fix, before, after, delayedTimes)) return false;
   }
   return true;
 }
@@ -117,7 +114,7 @@ function calibrationEvidence(
 
 export function evaluatePerformances(
   flight: ImportedIgc, positions: readonly PositionFix[], release: PositionFix | null, end: TimedFix | null, heights: Heights,
-  choices: PerformanceSelections | undefined, calibration: ConfirmedCalibration | null, asOf: string,
+  choices: PerformanceSelections | undefined, calibration: ConfirmedCalibration | null, asOf: string, delayed = delayedFixEvidence(flight.fixes),
 ) {
   const roll = choices?.rollStartFixIndex == null ? null : requirePosition(flight, choices.rollStartFixIndex, "Začátek rozjezdu");
   const landing = choices?.landingFixIndex == null ? null : requirePosition(flight, choices.landingFixIndex, "Přistání");
@@ -131,109 +128,142 @@ export function evaluatePerformances(
   const conflicts = conflictingPositionTimes(positions);
   const pressureConflicts = conflictingHeightTimes(scopedTimed, "pressureM");
   const gnssConflicts = conflictingHeightTimes(scopedPositions, "gnssM");
-  const ambiguous = flight.diagnostics.flatMap(({ code, lineNumber }) => code === "ambiguous_fix_day" && lineNumber !== null
+  const representedPressures = new Map<number, Set<number>>();
+  for (const fix of scopedPositions) {
+    const time = fix.time.elapsedSeconds;
+    if (!pressureConflicts.has(time) || fix.pressureM === null) continue;
+    const values = representedPressures.get(time) ?? new Set<number>();
+    values.add(fix.pressureM);
+    representedPressures.set(time, values);
+  }
+  const pressureOutsidePositions = new Set(scopedTimed.flatMap(({ time, pressureM }) =>
+    pressureM !== null && pressureConflicts.has(time.elapsedSeconds) &&
+    !representedPressures.get(time.elapsedSeconds)?.has(pressureM) ? [time.elapsedSeconds] : []));
+  const datedLines = new Set([...delayed.elapsedByIndex.keys()].map((index) => flight.fixes[index]!.lineNumber));
+  const ambiguous = flight.diagnostics.flatMap(({ code, lineNumber }) => code === "ambiguous_fix_day" && lineNumber !== null && !datedLines.has(lineNumber)
     ? [lineNumber] : []);
   const interpolationPositions = release ? positions.filter(({ time }) => time.elapsedSeconds <= to) : [];
   const usable = scopedPositions.filter(({ time }) => !conflicts.has(time.elapsedSeconds));
   const timedFixes = usable.map((fix) => ({ fix, evidence: recordedEvidence(fix, heights) }));
   const fixOptions = timedFixes.filter(({ fix }) => fix.time.elapsedSeconds > from &&
     (!usableLanding || fix.time.elapsedSeconds < usableLanding.time.elapsedSeconds));
-  const continuitySamples = scopedTimed.filter((fix) =>
-    (isPositionFix(fix) && !conflicts.has(fix.time.elapsedSeconds)) ||
-    (fix.pressureM !== null && !pressureConflicts.has(fix.time.elapsedSeconds)));
-  const continuity = gapSummary(continuitySamples, flight.fixes);
-  const positionGaps = continuitySamples.length === usable.length ? continuity : gapSummary(usable, flight.fixes);
-  const { longGaps, shortGaps, repeatedShortGaps } = continuity;
-  const thirdShortGap = repeatedShortGaps ? shortGaps[2]! : null;
-  const firstLongGap = longGaps[0];
-  const continuityBreak = firstLongGap && firstLongGap.before.elapsedSeconds <= (thirdShortGap?.before.elapsedSeconds ?? Infinity)
-    ? { ...firstLongGap, kind: "long_gap" as const }
-    : thirdShortGap ? { ...thirdShortGap, kind: "repeated_short_gaps" as const } : null;
-  const conflictingFixesInBreak = continuityBreak ? scopedPositions
-    .filter(({ time }) => time.elapsedSeconds > continuityBreak.before.elapsedSeconds &&
-      time.elapsedSeconds < continuityBreak.after.elapsedSeconds && conflicts.has(time.elapsedSeconds))
-    .map(fixReference) : [];
+  const clockAnomalies = shortClockAnomalies(flight.fixes.slice(release?.index ?? 0, bound ? bound.index + 1 : undefined));
+  const continuitySamples = scopedTimed.filter((fix) => isPositionFix(fix) || fix.pressureM !== null);
+  const lastSample = continuitySamples.at(-1);
+  const reviewSamples = bound && lastSample && bound.time.elapsedSeconds > lastSample.time.elapsedSeconds
+    ? [...continuitySamples, bound] : continuitySamples;
+  const gaps = continuityWarnings(gapSummary(reviewSamples, flight.fixes, clockAnomalies, delayed.elapsedByIndex));
+  const reportedGap = gaps.reduce<(typeof gaps)[number] | null>((best, gap) =>
+    !best || gap.seconds > best.seconds ? gap : best, null);
+  const firstLongGap = gaps.find(({ seconds }) => seconds > diamondProfile.gapReviewSeconds);
+  const beforeLongGap = ({ time }: TimedFix) =>
+    firstLongGap === undefined || time.elapsedSeconds <= firstLongGap.before.elapsedSeconds;
+  const longGapIssue = (time: number) => firstLongGap && time > firstLongGap.before.elapsedSeconds
+    ? continuityWarning(firstLongGap.seconds) : null;
+  const positionGaps = gapSummary(scopedPositions, flight.fixes, clockAnomalies, delayed.elapsedByIndex);
   const conflictingFlightDate = flight.diagnostics.some(({ code }) => code === "conflicting_flight_date");
-  const high = scopedTimed.filter((fix) => Math.max(fix.pressureM ?? -Infinity, heights.at(fix.pressureM).heightM ?? -Infinity) >=
-    diamondProfile.pressureAltitudeCeilingM);
+  const uncertainCeiling = pressureCeilingTimes(delayed.uncertainPressures, heights);
+  const highTimes = scopedTimed.filter(({ pressureM }) => reachesPressureCeiling(pressureM, heights))
+    .map(({ time }) => time.elapsedSeconds)
+    .concat(pressureCeilingTimes(delayed.pressuresByTime, heights));
+  const firstProofLine = (point: PointEvidence) => positionProofLine(point.kind === "recorded" ? point : point.before, delayed, "first");
+  const lastProofLine = (point: PointEvidence, direction?: ReturnType<typeof fixReference> | null) =>
+    positionProofLine(direction ?? (point.kind === "recorded" ? point : point.after), delayed, "last");
   const temporalIssue = (a: PointEvidence, b: PointEvidence) => {
-    const [first] = lineBounds(a);
-    const [, last] = lineBounds(b);
+    const first = firstProofLine(a);
+    const last = lastProofLine(b);
     return ambiguous.some((line) => line >= first && line <= last) ? "Nejednoznačné datum fixu v úseku důkazu." : null;
   };
-  function continuityIssueAt(elapsed: number, lineNumber: number) {
+  function timeIssueAt(lineNumber: number) {
     if (release && ambiguous.some((line) => line >= release.lineNumber && line <= lineNumber)) {
       return "Návaznost od vypnutí přerušuje nejednoznačné datum fixu.";
     }
-    if (continuityBreak && elapsed > continuityBreak.before.elapsedSeconds) {
-      return continuityBreak.kind === "long_gap" ? "Návaznost od vypnutí k důkazu vyžaduje kontrolu mezery v záznamu."
-        : "Návaznost od vypnutí k důkazu vyžaduje doplnění dokladů k opakovaným kratším mezerám.";
-    }
     return null;
   }
-  function proofIssue(a: PointEvidence, b: PointEvidence, source: HeightSource, needsPosition: boolean) {
+  function proofIssue(a: PointEvidence, b: PointEvidence, source: HeightSource, needsPosition: boolean,
+    startTimes?: readonly number[], finishTimes?: readonly number[],
+  ) {
+    if (source !== "gnss_pr" && uncertainCeiling.some((time) => time >= a.elapsedSeconds && time <= b.elapsedSeconds)) {
+      return "Nejednoznačné datum fixu. Tlaková výška v úseku může dosahovat hranice podporovaného rozsahu 15 000 m.";
+    }
+    const uncertainHeights = source === "gnss_pr" ? delayed.uncertainGnssTimes : delayed.uncertainPressures;
+    if ((uncertainHeights.size > 0 || (needsPosition && delayed.uncertainPositionTimes.size > 0)) &&
+        [...sourceFixes(a), ...sourceFixes(b)].some(({ elapsedSeconds }) => uncertainHeights.has(elapsedSeconds) ||
+          (needsPosition && delayed.uncertainPositionTimes.has(elapsedSeconds)))) {
+      return "Nejednoznačné datum fixu v úseku důkazu.";
+    }
     const altConflicts = source === "gnss_pr" ? gnssConflicts : pressureConflicts;
-    if ([...sourceFixes(a), ...sourceFixes(b)].some(({ elapsedSeconds }) =>
-      altConflicts.has(elapsedSeconds) || (needsPosition && conflicts.has(elapsedSeconds)))) {
+    function disputed(point: PointEvidence, compared?: readonly number[]) {
+      if (point.kind === "recorded") {
+        const { elapsedSeconds, fixIndex } = point;
+        if (needsPosition && delayed.positionConflicts.has(elapsedSeconds)) return true;
+        const field = source === "gnss_pr" ? "gnssM" : "pressureM";
+        const recordedHeight = source === "gnss_pr" ? point.gnssM : point.pressureRawM;
+        const differs = (fix: TimedFix) => fix[field] !== null && fix[field] !== recordedHeight;
+        if (delayed.alternativesByIndex.get(fixIndex)?.some(differs) ||
+            (source !== "gnss_pr" && (delayed.unlocatedPressures.has(elapsedSeconds) ||
+              delayed.positionGroups.get(elapsedSeconds)?.positions.some(differs)))) return true;
+      }
+      return sourceFixes(point).some(({ elapsedSeconds }) =>
+        (altConflicts.has(elapsedSeconds) && (!compared?.includes(elapsedSeconds) ||
+          (source !== "gnss_pr" && pressureOutsidePositions.has(elapsedSeconds)))) ||
+        (needsPosition && conflicts.has(elapsedSeconds) && !compared?.includes(elapsedSeconds)));
+    }
+    if (disputed(a, startTimes) || disputed(b, finishTimes)) {
       return "Rozporné hodnoty ve fixech důkazu.";
     }
-    if (source !== "gnss_pr" && high.some(({ time }) =>
-      time.elapsedSeconds >= a.elapsedSeconds && time.elapsedSeconds <= b.elapsedSeconds)) {
+    if (source !== "gnss_pr" && highTimes.some((time) => time >= a.elapsedSeconds && time <= b.elapsedSeconds)) {
       return "Tlaková výška v úseku dosahuje hranice podporovaného rozsahu 15 000 m.";
     }
     return temporalIssue(a, b);
   }
   const scope = { fromElapsedSeconds: release ? from : null, toElapsedSeconds: Number.isFinite(to) ? to : null,
     end: bound && bound === usableLanding ? "selected_landing" : bound ? "selected_end" : "last_timed_fix" } as const;
-  const timeDataComplete = release !== null && bound !== null && continuityBreak === null &&
+  const timeDataComplete = release !== null && bound !== null && gaps.length === 0 &&
     continuitySamples[0]?.time.elapsedSeconds === from && continuitySamples.at(-1)?.time.elapsedSeconds === to &&
-    allSourceTimesCovered(flight, release, bound, continuitySamples) &&
+    allSourceTimesCovered(flight, release, bound, continuitySamples, delayed.elapsedByIndex) &&
     !ambiguous.some((line) => line >= release.lineNumber && line <= bound.lineNumber);
   const positionTimes = new Set(usable.map(({ time }) => time.elapsedSeconds));
-  const positionDataComplete = timeDataComplete && !positionGaps.repeatedShortGaps && positionGaps.longGaps.length === 0 &&
+  const positionDataComplete = timeDataComplete && continuityWarnings(positionGaps).length === 0 &&
     scopedTimed.every(({ time }) => positionTimes.has(time.elapsedSeconds));
   const signedDeclaration = flight.originalDeclaration;
   const pressureSource = heights.settings.heightCorrectionMode;
   const silverGoldSource: HeightSource = choices?.gnssPositionRecorder ? "gnss_pr" : pressureSource;
   const sources = silverGoldSource === pressureSource ? [pressureSource] : [pressureSource, silverGoldSource];
   const secondCrew = flight.headers.filter(({ raw }) => /^H[FO]CM2[^:]*:\s*\S/i.test(raw));
-  const rollIssue = roll === null ? "Chybí vybraný fix začátku rozjezdu."
+  const rollTimeIssue = roll === null ? "Chybí vybraný fix začátku rozjezdu."
     : !release ? null
     : roll.time.elapsedSeconds >= from || roll.lineNumber >= release.lineNumber ? "Začátek rozjezdu musí předcházet vypnutí."
-    : conflicts.has(roll.time.elapsedSeconds) ? "Poloha začátku rozjezdu je v záznamu rozporná."
     : temporalIssue(recordedEvidence(roll, heights), recordedEvidence(release, heights));
-  const knownLatestDeclaration = (rollIssue === null ? roll?.time.timestampUtc : null) ?? release?.time.timestampUtc;
+  const rollIssue = rollTimeIssue ?? (roll && release &&
+    (conflicts.has(roll.time.elapsedSeconds) || delayed.positionConflicts.has(roll.time.elapsedSeconds))
+    ? "Poloha začátku rozjezdu je v záznamu rozporná." : null);
+  const knownLatestDeclaration = (rollTimeIssue === null ? roll?.time.timestampUtc : null) ?? release?.time.timestampUtc;
   const declarationLate = !conflictingFlightDate && !!knownLatestDeclaration && !!signedDeclaration &&
     Date.parse(signedDeclaration.createdAtUtc) >= Date.parse(knownLatestDeclaration);
   const declarationIssue = conflictingFlightDate && signedDeclaration ? "Rozporná data letu znejasňují čas předletové C-deklarace."
     : declarationLate ? "Použitá C-deklarace je pozdější než začátek letu." : null;
   const releaseUsable = release !== null && !conflicts.has(from);
   const distanceTrack: DistanceTrack | null = releaseUsable ? {
-    positions: interpolationPositions, fixes: fixOptions, endElapsedSeconds: to,
-    release: { fix: release, evidence: recordedEvidence(release, heights) }, heights, gapTimes: positionGapTimes(positionGaps),
-    coveredDuplicateEnds: coveredDuplicatePositionEnds(interpolationPositions, flight.fixes),
-    issue: (a, b, source, direction) => proofIssue(a, b, source, true) ??
-      continuityIssueAt(direction?.elapsedSeconds ?? b.elapsedSeconds, direction?.lineNumber ?? lineBounds(b)[1]),
+    positions: interpolationPositions, source: flight.fixes, fixes: fixOptions, endElapsedSeconds: to,
+    release: { fix: release, evidence: recordedEvidence(release, heights) }, heights,
+    gapTimes: positionGapTimes(positionGaps, interpolationPositions, delayed.interveningTimes),
+    coveredDuplicateEnds: coveredDuplicatePositionEnds(interpolationPositions, flight.fixes, undefined, delayed.elapsedByIndex), delayed,
+    issue: (a, b, source, direction, startTimes, finishTimes) => proofIssue(a, b, source, true, startTimes, finishTimes) ??
+      timeIssueAt(lastProofLine(b, direction)) ?? longGapIssue(direction?.elapsedSeconds ?? b.elapsedSeconds),
     declarationIssue,
   } : null;
   const straight = distanceTrack ? new Map(sources.map((source) =>
     [source, releaseDistances(distanceTrack, source, rollIssue === null ? roll : null, choices?.finishFixIndices)] as const)) : null;
   const declared = distanceTrack ? declaredDistances(distanceTrack, signedDeclaration?.route, sources, choices?.finishFixIndices)
     : { variants: [], attempts: [] };
-  const timeEvidence = continuitySamples.length === usable.length ? timedFixes
-    : continuitySamples.map((fix) => ({ fix, evidence: recordedEvidence(fix, heights) }));
-  const continuousTimeEvidence = timeEvidence.filter(({ fix }) => continuityIssueAt(fix.time.elapsedSeconds, fix.lineNumber) === null);
-  const continuousTimed = scopedTimed.filter(({ time, lineNumber }) => continuityIssueAt(time.elapsedSeconds, lineNumber) === null);
-  const duration = {
-    observed: elapsedDuration(timeEvidence, temporalIssue),
-    continuous: continuousTimeEvidence.length === timeEvidence.length ? null : elapsedDuration(continuousTimeEvidence, temporalIssue),
-  };
+  const duration = elapsedDuration(reviewSamples.map((fix) => recordedEvidence(fix, heights)), temporalIssue);
+  const earlierDuration = firstLongGap
+    ? elapsedDuration(reviewSamples.filter(beforeLongGap).map((fix) => recordedEvidence(fix, heights)), temporalIssue) : null;
   const gainIssue: IssueCheck = (a, b, source) => proofIssue(a, b, source, source === "gnss_pr");
-  const gains = new Map(sources.map((source) => [source, {
-    observed: heightGain(scopedTimed, heights, source, gainIssue),
-    continuous: continuousTimed.length === scopedTimed.length
-      ? null : heightGain(continuousTimed, heights, source, gainIssue),
-  }] as const));
+  const gains = new Map(sources.map((source) => [source, heightGain(scopedTimed, heights, source, gainIssue)] as const));
+  const earlierGains = firstLongGap ? new Map(sources.map((source) =>
+    [source, heightGain(scopedTimed.filter(beforeLongGap), heights, source, gainIssue)] as const)) : null;
 
   const claims = performanceCatalog.map((profile) => {
     const isSilverGold = profile.id.startsWith("silver_") || profile.id.startsWith("gold_");
@@ -243,32 +273,35 @@ export function evaluatePerformances(
     const relevantType = ({ type }: Pick<DistanceVariant, "type">) =>
       !goal || type === "triangle" || type === "out_and_return";
     const bestStraight = source ? straight?.get(source) : undefined;
-    const variants = profile.unit !== "distance" ? [] : silver ? [...(bestStraight?.silverVariants ?? [])]
+    const reserve = source === "gnss_pr" && profile.unit === "height" ? 100 : 0;
+    const threshold = profile.minimum + reserve;
+    const options = profile.unit !== "distance" ? [] : silver ? [...(bestStraight?.silverVariants ?? [])]
       : [
         ...(goal ? [] : bestStraight?.variants ?? []),
         ...(bestStraight?.requestedVariants.filter(({ requestedFor }) => requestedFor === profile.id) ?? []),
         ...declared.variants.filter((variant) => variant.heightSource === source && relevantType(variant) &&
           (variant.requestedFor === null || variant.requestedFor === profile.id)),
-      ].sort(compareDistance);
-    const reserve = source === "gnss_pr" && profile.unit === "height" ? 100 : 0;
-    const threshold = profile.minimum + reserve;
+      ];
+    const variants = options.map((variant) => {
+      const low = variant.score?.officialM;
+      const high = variant.possibleM;
+      if (variant.issue || low == null || high === undefined) return variant;
+      const crossesThreshold = low < threshold && high >= threshold;
+      return crossesThreshold
+        ? { ...variant, issue: "Rozporné výšky nebo časy průletu mohou změnit výsledek výkonu." } : variant;
+    }).sort(compareDistance);
     const meetsDistance = (option: DistanceVariant) => (option.score?.officialM ?? -Infinity) >= threshold &&
       (!silver || (option.distanceFromRollM ?? -Infinity) >= threshold);
     const numericalMatches = variants.filter(meetsDistance);
     const chosen = numericalMatches.find(({ issue }) => issue === null) ??
-      numericalMatches.sort(compareMeasuredDistance)[0] ?? variants[0] ?? null;
+      numericalMatches.sort(compareMeasuredDistance)[0] ??
+      variants.find(({ possibleM }) => (possibleM ?? -Infinity) >= threshold) ?? variants[0] ?? null;
     if (chosen && variants[0] !== chosen) variants.splice(0, variants.length, chosen, ...variants.filter((option) => option !== chosen));
-    const measurements = profile.unit === "height" && source ? gains.get(source)
-      : profile.unit === "duration" ? duration : undefined;
-    const measurement = selectMeasurement(measurements, threshold);
-    const gain = profile.unit === "height" ? measurement : null;
-    const timed = profile.unit === "duration" ? measurement : null;
-    const measurementAlternatives = measurements ? [measurements.observed, measurements.continuous].flatMap((item) => {
-      if (!item || item === measurement || item.value === null) return [];
-      const proof = item.points.at(-1)?.evidence;
-      return [{ value: item.value, points: item.points,
-        issue: proof ? continuityIssueAt(proof.elapsedSeconds, lineBounds(proof)[1]) : null }];
-    }) : [];
+    const gain = profile.unit === "height" && source ? gains.get(source) : null;
+    const timed = profile.unit === "duration" ? duration : null;
+    const earlier = profile.unit === "height" && source ? earlierGains?.get(source) : profile.unit === "duration" ? earlierDuration : null;
+    const independent = earlier?.value != null && earlier.value >= threshold &&
+      (!("issue" in earlier) || earlier.issue === null) ? earlier : null;
     const actual = profile.unit === "distance" ? chosen?.score?.officialM ?? null : gain?.value ?? timed?.value ?? null;
     const thresholdMet = actual === null ? null : actual >= threshold;
     const numericalConditionMet = chosen?.score && chosen.score.officialM === null ? false
@@ -278,8 +311,10 @@ export function evaluatePerformances(
     const lastPoint = points.at(-1);
     const lastProof = lastPoint?.evidence;
     const evidenceTo = lastPoint?.directionAfter?.elapsedSeconds ?? lastProof?.elapsedSeconds ?? null;
-    const continuityProblem = lastProof && evidenceTo !== null
-      ? continuityIssueAt(evidenceTo, lastPoint?.directionAfter?.lineNumber ?? lineBounds(lastProof)[1]) : null;
+    const continuityProblem = lastProof ? timeIssueAt(lastProofLine(lastProof, lastPoint?.directionAfter)) : null;
+    const longGapInProof = evidenceTo === null ? null : longGapIssue(evidenceTo);
+    const measurementAlternatives: MeasurementAlternative[] = independent && longGapInProof && independent.value !== null
+      ? [{ value: independent.value, points: independent.points, issue: null }] : [];
     const nominated = choices?.finishFixIndices?.[profile.id as keyof NonNullable<PerformanceSelections["finishFixIndices"]>] ?? null;
     const calculationBlockers = [
       ...(release === null ? ["Chybí zvolené vypnutí."] : []),
@@ -290,12 +325,13 @@ export function evaluatePerformances(
         ? ["Chybí použitelný údaj pro návaznost od vypnutí."] : []),
       ...(silver && rollIssue ? [rollIssue] : []),
       ...(chosen?.issue ? [chosen.issue] : []),
-      ...(continuityProblem && continuityProblem !== chosen?.issue ? [continuityProblem] : []),
-      ...(gain && "issue" in gain && typeof gain.issue === "string" ? [gain.issue] : []),
+      ...(continuityProblem && !independent && continuityProblem !== chosen?.issue ? [continuityProblem] : []),
+      ...(longGapInProof && !independent && longGapInProof !== chosen?.issue ? [longGapInProof] : []),
+      ...(gain && !independent && "issue" in gain && typeof gain.issue === "string" ? [gain.issue] : []),
       ...(source === "gnss_pr" && calibration ? ["Pro tento IGC je použita tlaková kalibrace. Podmínku použití GNSS z PR ověřte zvlášť."] : []),
     ];
     const blockers = [...calculationBlockers, ...(calibrationUse.issue ? [calibrationUse.issue] : [])];
-    const complete = profile.unit === "duration" ? timeDataComplete && duration.observed.complete
+    const complete = profile.unit === "duration" ? timeDataComplete && duration.complete
       : profile.unit === "height" ? timeDataComplete && gain?.complete === true
       : silver && positionDataComplete && roll !== null && rollIssue === null && bestStraight?.allScored === true;
     const unimplemented = goal && signedDeclaration !== null && signedDeclaration.route.length > 5;
@@ -333,12 +369,13 @@ export function evaluatePerformances(
       recorderApproval: { status: "not_verified", requirement: isSilverGold ? "FR 1–3 / PR schválený NAC" :
         profile.id === "diploma" ? "FR 1–2" : "FR 1–3" },
       calibration: calibrationUse,
-      continuity: positionDataComplete ? "not_verified" : "review_required",
-      continuityGap: continuityBreak ? { ...continuityBreak,
-        earlier: continuityBreak.kind === "repeated_short_gaps" ? shortGaps.slice(0, 2) : [],
-        conflictingFixes: conflictingFixesInBreak,
-        affectsProof: evidenceTo !== null && evidenceTo > continuityBreak.before.elapsedSeconds } : null,
-      gainHeightData: profile.unit === "height" && source ? gains.get(source)?.observed.omitted ?? null : null,
+      continuity: gaps.length > 0 || continuityProblem ? "review_required" : "not_verified",
+      continuityGap: reportedGap ? { ...reportedGap,
+        kind: reportedGap.seconds > diamondProfile.gapReviewSeconds ? "long_gap" as const : "short_gap" as const,
+        earlier: [] as typeof gaps,
+        conflictingFixes: [] as ReturnType<typeof fixReference>[],
+        affectsProof: evidenceTo !== null && evidenceTo > reportedGap.before.elapsedSeconds } : null,
+      gainHeightData: gain?.omitted ?? null,
       propulsion: "not_performed",
       soloFlight: secondCrew.length ? "crew_recorded_requires_review" : "not_verified",
       secondCrewLines: secondCrew.map(({ lineNumber }) => lineNumber),
@@ -392,22 +429,21 @@ export function evaluatePerformances(
     pilotHistory: "unknown", badgeAward: "not_determined" } as const;
 }
 
-function selectMeasurement<T extends { value: number | null }>(
-  measurements: { observed: T; continuous: T | null } | undefined, threshold: number,
-) {
-  const continuous = measurements?.continuous;
-  return continuous?.value != null && continuous.value >= threshold ? continuous : measurements?.observed ?? null;
+interface MeasurementAlternative {
+  value: number;
+  points: readonly PerformancePoint[];
+  issue: string | null;
 }
 
-function elapsedDuration(fixes: readonly { evidence: ReturnType<typeof recordedEvidence> }[],
+function elapsedDuration(fixes: readonly ReturnType<typeof recordedEvidence>[],
   issue: (a: PointEvidence, b: PointEvidence) => string | null) {
-  let start = fixes[0]?.evidence;
+  let start = fixes[0];
   let previous = start;
   let best: number | null = null;
   let points: PerformancePoint[] = [];
   let complete = true;
-  for (const { evidence } of fixes.slice(1)) {
-    if (evidence.elapsedSeconds - previous!.elapsedSeconds > diamondProfile.gapReviewSeconds || issue(previous!, evidence)) {
+  for (const evidence of fixes.slice(1)) {
+    if (issue(previous!, evidence)) {
       start = evidence;
       complete = false;
     }

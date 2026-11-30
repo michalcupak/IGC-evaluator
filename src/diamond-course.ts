@@ -3,7 +3,7 @@ import {
   type TurnObservation, type TurnProof,
 } from "./course-zones.js";
 import type { PositionGapTimes } from "./flight-analysis.js";
-import { coveredDuplicatePositionEnds, type Heights, type PositionFix, type TimedFix } from "./flight-evidence.js";
+import { coveredDuplicatePositionEnds, delayedFixEvidence, type Heights, type PositionFix, type TimedFix } from "./flight-evidence.js";
 import type { ImportedIgc } from "./igc.js";
 import { diamondProfile } from "./m3-rules.js";
 
@@ -35,22 +35,22 @@ function preferSectors(turns: readonly [TurnObservation, TurnObservation], start
 
 function observeIncompleteCourse(flight: ImportedIgc, positions: readonly PositionFix[], heights: Heights,
   route: NonNullable<ImportedIgc["originalDeclaration"]>["route"],
-  release: PositionFix | null, end: TimedFix | null, gapTimes: PositionGapTimes,
+  release: PositionFix | null, end: TimedFix | null, gapTimes: PositionGapTimes, delayed: ReturnType<typeof delayedFixEvidence>,
 ) {
   if (!release) return [];
-  const covered = coveredDuplicatePositionEnds(positions, flight.fixes);
+  const covered = coveredDuplicatePositionEnds(positions, flight.fixes, undefined, delayed.elapsedByIndex);
   const until = end?.time.elapsedSeconds ?? positions.at(-1)?.time.elapsedSeconds ?? release.time.elapsedSeconds;
   return route.slice(1, -1).map(({ coordinates }, index) => {
     const local = distanceCourseFrames(route.slice(index, index + 3).map((point) => point.coordinates))?.turns[0];
     const frame = local ?? { center: coordinates, forwardAzimuthDeg: 0, sectorAvailable: false };
-    return describeTurnpoint(observeTurnpoint(positions, frame, gapTimes, undefined, covered),
+    return describeTurnpoint(observeTurnpoint(positions, frame, gapTimes, undefined, covered, delayed.positionConflicts),
       release.time.elapsedSeconds, until, null, heights);
   });
 }
 
 export function searchDiamondCourse(
   flight: ImportedIgc, positions: readonly PositionFix[], heights: Heights, selection: CourseSelection,
-  release: PositionFix | null, end: TimedFix | null, gapTimes: PositionGapTimes,
+  release: PositionFix | null, end: TimedFix | null, gapTimes: PositionGapTimes, delayed = delayedFixEvidence(flight.fixes),
 ) {
   const original = flight.originalDeclaration?.route;
   const [firstIndex, secondIndex] = selection.turnpointOrder;
@@ -60,7 +60,7 @@ export function searchDiamondCourse(
   if (original.length !== 4) {
     return { status: "unsupported", reason: "requires_two_declared_turnpoints_and_lines", route: original,
       selected: null, courseM: null,
-      incompleteObservations: observeIncompleteCourse(flight, positions, heights, original, release, end, gapTimes) } as const;
+      incompleteObservations: observeIncompleteCourse(flight, positions, heights, original, release, end, gapTimes, delayed) } as const;
   }
   if ((firstIndex !== 1 && firstIndex !== 2) || (secondIndex !== 1 && secondIndex !== 2) || firstIndex === secondIndex) {
     throw new Error("Pořadí musí být 1,2 nebo 2,1 podle původní deklarace.");
@@ -69,21 +69,55 @@ export function searchDiamondCourse(
   const frames = courseFrames([route[0].coordinates, route[1].coordinates, route[2].coordinates, route[3].coordinates]);
   if (!frames) return { status: "unsupported", reason: "degenerate_leg_or_sector", route, turnpointOrder: selection.turnpointOrder,
     selected: null, courseM: null,
-    incompleteObservations: observeIncompleteCourse(flight, positions, heights, route, release, end, gapTimes) } as const;
+    incompleteObservations: observeIncompleteCourse(flight, positions, heights, route, release, end, gapTimes, delayed) } as const;
 
-  const coveredDuplicateEnds = coveredDuplicatePositionEnds(positions, flight.fixes);
-  const starts = lineCrossings(positions, frames.start, "start", heights, gapTimes, undefined, coveredDuplicateEnds);
-  const finishes = lineCrossings(positions, frames.finish, "finish", heights, gapTimes, undefined, coveredDuplicateEnds);
+  const covered = coveredDuplicatePositionEnds(positions, flight.fixes, undefined, delayed.elapsedByIndex);
+  const starts = lineCrossings(positions, frames.start, "start", heights, gapTimes, undefined, covered, flight.fixes, delayed);
+  const finishes = lineCrossings(positions, frames.finish, "finish", heights, gapTimes, undefined, covered, flight.fixes, delayed);
   const turns = [
-    observeTurnpoint(positions, frames.turns[0], gapTimes, undefined, coveredDuplicateEnds),
-    observeTurnpoint(positions, frames.turns[1], gapTimes, undefined, coveredDuplicateEnds),
+    observeTurnpoint(positions, frames.turns[0], gapTimes, undefined, covered, delayed.positionConflicts),
+    observeTurnpoint(positions, frames.turns[1], gapTimes, undefined, covered, delayed.positionConflicts),
   ] as const;
   const endTime = end?.time.elapsedSeconds ?? positions.at(-1)?.time.elapsedSeconds ?? 0;
   const startTime = release?.time.elapsedSeconds ?? null;
   type Crossing = typeof starts[number];
+  const consistentCrossings = new Map<string, { first: number; last: number; representative: string }>();
+  for (const crossings of [starts, finishes]) {
+    const groups = new Map<string, Crossing[]>();
+    for (const crossing of crossings) {
+      if (!crossing.alternativesAgree) continue;
+      const { before, after } = crossing.evidence;
+      const key = before.elapsedSeconds + ":" + after.elapsedSeconds;
+      const group = groups.get(key) ?? [];
+      group.push(crossing);
+      groups.set(key, group);
+    }
+    // Keep the actual crossing with the least favourable altitude. Every
+    // interpretation must fit the selected flight and the turnpoint sequence.
+    for (const group of groups.values()) {
+      if (group.some(({ evidence, directionAfter }) =>
+        evidence.heightM === null || evidence.elapsedSeconds < (startTime ?? Infinity) ||
+        Math.max(evidence.elapsedSeconds, directionAfter?.elapsedSeconds ?? -Infinity) > endTime)) continue;
+      const times = group.map(({ evidence }) => evidence.elapsedSeconds);
+      const worst = group.reduce((previous, crossing) => {
+        const delta = crossing.evidence.heightM! - previous.evidence.heightM!;
+        return (crossing.role === "start" ? delta > 0 : delta < 0) ? crossing : previous;
+      });
+      const bounds = { first: Math.min(...times), last: group.reduce((latest, { evidence, directionAfter }) =>
+        Math.max(latest, evidence.elapsedSeconds, directionAfter?.elapsedSeconds ?? -Infinity), -Infinity),
+        representative: worst.id };
+      for (const { id } of group) consistentCrossings.set(id, bounds);
+    }
+  }
+  const firstCrossing = (crossing: Crossing) => consistentCrossings.get(crossing.id)?.first ?? crossing.evidence.elapsedSeconds;
+  const lastCrossing = (crossing: Crossing) => consistentCrossings.get(crossing.id)?.last ?? crossing.evidence.elapsedSeconds;
   function temporalStatus(crossing: Crossing) {
-    if (crossing.reviewReasons.includes("conflicting_duplicate_position")) return "needs_position_review";
-    if (crossing.needsReview) return "needs_gap_review";
+    const agreement = consistentCrossings.get(crossing.id);
+    if (agreement && agreement.representative !== crossing.id) return "equivalent_crossing";
+    if (crossing.needsReview && !agreement) {
+      return crossing.reviewReasons.some((reason) => reason === "conflicting_duplicate_position" || reason === "ambiguous_fix_day")
+        ? "needs_position_review" : "needs_gap_review";
+    }
     if (startTime === null) return "release_required";
     if (crossing.evidence.elapsedSeconds < startTime) return "before_release";
     if (crossing.evidence.elapsedSeconds > endTime ||
@@ -92,14 +126,14 @@ export function searchDiamondCourse(
   }
 
   const usableFinishes = finishes.filter((crossing) => temporalStatus(crossing) === "in_window");
-  const latestFinish = usableFinishes.at(-1)?.evidence.elapsedSeconds;
+  const latestFinish = usableFinishes.length ? firstCrossing(usableFinishes.at(-1)!) : undefined;
   const selectableFinishes = selection.finishId === null ? usableFinishes
     : usableFinishes.filter(({ id }) => id === selection.finishId);
-  const latestSelection = selectableFinishes.at(-1)?.evidence.elapsedSeconds;
+  const latestSelection = selectableFinishes.length ? firstCrossing(selectableFinishes.at(-1)!) : undefined;
   const startOptions = starts.map((crossing) => {
     const status = temporalStatus(crossing);
     const pair = status === "in_window" && latestFinish !== undefined
-      ? pairInOrder(turns, crossing.evidence.elapsedSeconds, latestFinish) : null;
+      ? pairInOrder(turns, lastCrossing(crossing), latestFinish) : null;
     return { crossing, status, pair };
   });
   const startOption = startOptions.find(({ crossing, pair }) =>
@@ -108,7 +142,7 @@ export function searchDiamondCourse(
   const chosenStart = startOption?.crossing ?? null;
   const afterTurns = startOption?.pair?.[1].time;
   const chosenFinish = afterTurns === undefined ? null
-    : selectableFinishes.find(({ evidence }) => evidence.elapsedSeconds > afterTurns) ?? null;
+    : selectableFinishes.find((crossing) => firstCrossing(crossing) > afterTurns) ?? null;
   const earliestTurnCompletion = startOptions.reduce<number>((earliest, option) =>
     (selection.startId === null || selection.startId === option.crossing.id) && option.pair !== null
       ? Math.min(earliest, option.pair[1].time) : earliest, Infinity);
@@ -120,7 +154,7 @@ export function searchDiamondCourse(
       ...crossing,
       status: "candidate",
       eligibility: status !== "in_window" ? status
-        : crossing.evidence.elapsedSeconds > baseline ? "eligible" : "before_required_turnpoints",
+        : firstCrossing(crossing) > baseline ? "eligible" : "before_required_turnpoints",
     } as const;
   });
   const startCandidates = startOptions.map(({ crossing, status, pair }) => ({
@@ -130,7 +164,7 @@ export function searchDiamondCourse(
   } as const));
 
   const pair = chosenStart && chosenFinish &&
-    preferSectors(turns, chosenStart.evidence.elapsedSeconds, chosenFinish.evidence.elapsedSeconds);
+    preferSectors(turns, lastCrossing(chosenStart), firstCrossing(chosenFinish));
   const selected = chosenStart && chosenFinish && pair ? {
     start: { ...chosenStart, status: selection.startId === null ? "candidate" : "manual_override" },
     finish: { ...chosenFinish, status: selection.finishId === null ? "candidate" : "manual_override" },

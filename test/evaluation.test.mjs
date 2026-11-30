@@ -474,7 +474,6 @@ test("kopie krajního fixu nemění neověřený průlet přes skutečný výpad
     const flight = await synthetic(rows);
     const positions = flight.fixes.filter(isPositionFix);
     const gaps = gapSummary(positions, flight.fixes);
-    assert.equal(gaps.repeatedShortGaps, false);
     assert.equal(gaps.shortGaps.length, 1);
     const times = positionGapTimes(gaps);
     const covered = coveredDuplicatePositionEnds(positions, flight.fixes);
@@ -549,6 +548,108 @@ test("identická duplicita na pásce neznehodnotí doklad správného směru", a
   assert.equal(crossings[0].evidence.elapsedSeconds, 1);
   assert.equal(crossings[0].directionAfter.elapsedSeconds, 2);
   assert.equal(crossings[0].needsReview, false);
+});
+
+test("při rozporných fixech na pásce se prověří obě polohy a výpadek zůstane k posouzení", async () => {
+  const near = igcFix("080001", 0, -0.003);
+  const far = igcFix("080001", 0.02, -0.003);
+  const frame = { center: { lat: 0, lon: 0 }, forwardAzimuthDeg: 90 };
+  for (const [first, second] of [[near, far], [far, near]]) {
+    for (const [after, realGap] of [["080003", false], ["080103", true]]) {
+      const flight = await synthetic([igcFix("080000", 0, -0.004), first, second, igcFix(after, 0, 0.003)]);
+      const positions = flight.fixes.filter(isPositionFix);
+      const covered = coveredDuplicatePositionEnds(positions, flight.fixes);
+      const pts = lineCrossings(positions, frame, "finish", pressureHeights(flight.recorder),
+        positionGapTimes(gapSummary(positions, flight.fixes)), undefined, covered, flight.fixes);
+      assert.ok(pts.every(({ needsReview }) => needsReview));
+      const local = pts.filter(({ reviewReasons }) => reviewReasons.length === 1 && reviewReasons[0] === "conflicting_duplicate_position");
+      assert.equal(local.length, realGap ? 0 : 1);
+      if (!realGap) assert.equal(local[0].evidence.before.raw, near);
+    }
+  }
+});
+
+test("směr po dotyku pásky zůstane k posouzení při obou pořadích rozporného fixu", async () => {
+  const before = igcFix("080002", 0, -0.001);
+  const after = igcFix("080002", 0, 0.001);
+  for (const pair of [[before, after], [after, before]]) {
+    const flight = await synthetic([
+      igcFix("080000", 0, -0.001), igcFix("080001", 0, 0), ...pair, igcFix("080003", 0, 0.001),
+    ]);
+    const positions = flight.fixes.filter(isPositionFix);
+    const crossings = lineCrossings(positions, { center: { lat: 0, lon: 0 }, forwardAzimuthDeg: 90 }, "start",
+      pressureHeights(flight.recorder), undefined, undefined, coveredDuplicatePositionEnds(positions, flight.fixes), flight.fixes);
+    const touch = crossings.find(({ evidence }) => evidence.elapsedSeconds === 1);
+    assert.equal(touch.directionAfter.raw, after);
+    assert.deepEqual(touch.reviewReasons, ["conflicting_duplicate_position"]);
+  }
+});
+
+test("druhý fix v čase dotyku pásky sám nedokládá následný směr", async () => {
+  const touch = igcFix("080001", 0, 0);
+  const after = igcFix("080001", 0, 0.001);
+  for (const pair of [[touch, after], [after, touch]]) {
+    const flight = await synthetic([igcFix("080000", 0, -0.001), ...pair, igcFix("080002", 0, -0.001)]);
+    const positions = flight.fixes.filter(isPositionFix);
+    const frame = { center: { lat: 0, lon: 0 }, forwardAzimuthDeg: 90 };
+    const crossings = lineCrossings(positions, frame, "start", pressureHeights(flight.recorder),
+      undefined, undefined, coveredDuplicatePositionEnds(positions, flight.fixes), flight.fixes);
+    assert.equal(crossings.length, 1);
+    assert.equal(crossings[0].needsReview, true);
+    assert.equal(crossings[0].evidence.after.raw, after);
+    assert.equal(crossings[0].directionAfter, null);
+  }
+});
+
+test("stejná výška a prokázaná posloupnost u obou fixů cílové pásky zachovají výpočet pro Excel", async () => {
+  const route = declaration([[0, 0, "START"], [0, 0.03, "PRVNI"], [0.03, 0.03, "DRUHY"], [0.03, 0, "CIL"]]);
+  const base = [[0, 0, -0.002], [5, 0, 0.002], [15, -0.001, 0.028], [25, 0.028, 0.031]];
+  const candidates = [[35, 0.03, 0.002], [35, 0.03, 0.004]];
+  for (const afterHeight of [400, 300]) {
+    async function scored(fixes) {
+      const rows = [...base, ...fixes, [40, 0.03, -0.002, afterHeight]];
+      const flight = await synthetic(rows.map(([t, lat, lon, height]) => igcFix(clockAt(t), lat, lon, height)), route);
+      return evaluateDiamondFlight(flight, input({ selections: { ...input().selections, release: releaseChoice(0) } })).claims[0];
+    }
+    const alone = await Promise.all(candidates.map((fix) => scored([fix])));
+    const worst = Math.min(...alone.map(({ course }) => course.selected.finish.evidence.heightM));
+    for (const fixes of [candidates, [...candidates].reverse()]) {
+      const claim = await scored(fixes);
+      assert.equal(claim.course.status, "sequence_found");
+      assert.equal(claim.course.selected.finish.evidence.heightM, worst);
+      assert.equal(claim.calculationStatus, "raw_analysis_only");
+      assert.equal(claim.course.finishCandidates.filter(({ eligibility }) => eligibility === "eligible").length, 1);
+    }
+  }
+});
+
+test("tlakový rozsah zahrne fix použitý k interpolaci výšky až za cílovou páskou", async () => {
+  const route = declaration([[0, 0, "START"], [0, 0.03, "PRVNI"], [0.03, 0.03, "DRUHY"], [0.03, 0, "CIL"]]);
+  const rows = [[0, 0, -0.002], [5, 0, 0.002], [15, -0.001, 0.028], [25, 0.028, 0.031], [35, 0.03, 0.002]];
+  const selections = { ...input().selections, release: releaseChoice(0) };
+  for (const [pressure, status] of [[14999, "raw_analysis_only"], [15000, "altitude_scope_unsupported"]]) {
+    const flight = await synthetic([...rows.map(([t, lat, lon]) => igcFix(clockAt(t), lat, lon)),
+      igcFix(clockAt(40), 0.03, -0.002, pressure)], route);
+    const claim = evaluateDiamondFlight(flight, input({ selections })).claims[0];
+    assert.equal(claim.course.status, "sequence_found");
+    assert.ok(claim.course.selected.finish.evidence.heightM < 15_000);
+    assert.equal(claim.calculationStatus, status);
+  }
+});
+
+test("tlakový rozsah uvnitř průletů nezávisí na pořadí výškového fixu", async () => {
+  const route = declaration([[0, 0, "START"], [0, 0.03, "PRVNI"], [0.03, 0.03, "DRUHY"], [0.03, 0, "CIL"]]);
+  const rows = [[0, 0, -0.002], [5, 0, 0.002], [15, -0.001, 0.028], [25, 0.028, 0.031], [35, 0.03, 0.002], [40, 0.03, -0.002]];
+  const selections = { ...input().selections, release: releaseChoice(0) };
+  for (const [pressure, status] of [[14999, "raw_analysis_only"], [15100, "altitude_scope_unsupported"]]) {
+    const peak = [30, 0.03, 0.02, pressure];
+    for (const track of [[...rows.slice(0, 4), peak, ...rows.slice(4)], [...rows, peak]]) {
+      const flight = await synthetic([...track, [45, 0.03, -0.006]].map(([t, lat, lon, h]) => igcFix(clockAt(t), lat, lon, h)), route);
+      const claim = evaluateDiamondFlight(flight, input({ selections })).claims[0];
+      assert.equal(claim.course.status, "sequence_found");
+      assert.equal(claim.calculationStatus, status);
+    }
+  }
 });
 
 test("směr průletu musí být doložen před ručně zvoleným koncem úseku", async () => {
@@ -643,7 +744,7 @@ test("průlety ve spojnicích opakovaných 59sekundových mezer zůstávají k p
   assert.equal(claim.course.selected, null);
   for (const candidates of [claim.course.startCandidates, claim.course.finishCandidates]) {
     assert.ok(candidates.some(({ eligibility, reviewReasons }) =>
-      eligibility === "needs_gap_review" && reviewReasons.includes("repeated_short_gap")));
+      eligibility === "needs_gap_review" && reviewReasons.includes("short_gap")));
   }
   assert.ok(claim.course.incompleteObservations[0].firstCylinderFix);
   assert.equal(claim.calculation, null);

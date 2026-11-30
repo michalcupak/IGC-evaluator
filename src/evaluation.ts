@@ -1,13 +1,16 @@
 import { searchDiamondCourse, type CourseSelection } from "./diamond-course.js";
 import { evaluateEventConfirmations, groundEventProposals, recommendedRelease, type EventConfirmations } from "./evaluation-events.js";
-import { firstSectionEnd, flightStatistics, positionGapTimes, releaseProposals, requirePosition, requireTimedFix, type DistanceOrigin } from "./flight-analysis.js";
-import { fixReference, isPositionFix, isTimedFix, recordedEvidence, type interpolatedEvidence } from "./flight-evidence.js";
+import { continuityWarnings, firstSectionEnd, flightStatistics, gapSummary, positionGapTimes,
+  releaseProposals, requirePosition, requireTimedFix, type DistanceOrigin } from "./flight-analysis.js";
+import { delayedFixEvidence, fixReference, isPositionFix, isTimedFix, positionProofLine, recordedEvidence,
+  type interpolatedEvidence } from "./flight-evidence.js";
 import type { ImportedIgc } from "./igc.js";
-import { diamondDistance, diamondProfile, implementedRuleSet, type EvaluationRuleSet } from "./m3-rules.js";
+import { crossingReachesPressureCeiling, diamondDistance, diamondProfile, implementedRuleSet, pressureCeilingTimes, reachesPressureCeiling,
+  type EvaluationRuleSet } from "./m3-rules.js";
 import { pressureHeights, type HeightSelection, type HeightSettings } from "./pressure.js";
 import { evaluatePerformances, type PerformanceSelections } from "./performances.js";
 
-export const evaluationCoreVersion = "m6-14";
+export const evaluationCoreVersion = "m6-23";
 
 export interface ReleaseSelection {
   readonly fixIndex: number;
@@ -96,27 +99,39 @@ export function evaluateDiamondFlight(flight: ImportedIgc, input: EvaluationInpu
     throw new Error("Potvrdit lze fix z návrhů vypnutí. Jiný fix zadejte jako ruční volbu.");
   }
   const bound = firstSectionEnd(end, landing, release);
-  const statistics = flightStatistics(flight, heights, release, bound, selections.distanceOrigin);
+  const delayed = delayedFixEvidence(flight.fixes);
+  const statistics = flightStatistics(flight, heights, release, bound, selections.distanceOrigin, delayed.elapsedByIndex);
   const { continuity } = statistics;
-  const course = searchDiamondCourse(flight, positions, heights, selections.course, release, bound, positionGapTimes(continuity.position));
+  const course = searchDiamondCourse(flight, positions, heights, selections.course, release, bound,
+    positionGapTimes(continuity.position, positions, delayed.interveningTimes), delayed);
   const selected = course.selected;
-  const lastLine = selected?.finish.evidence.after.lineNumber ?? bound?.lineNumber ?? Infinity;
+  const lastLine = selected ? positionProofLine(selected.finish.directionAfter ?? selected.finish.evidence.after, delayed, "last")
+    : bound?.lineNumber ?? Infinity;
   const firstLine = release?.lineNumber ?? 0;
+  const datedLines = new Set([...delayed.elapsedByIndex.keys()].map((index) => flight.fixes[index]!.lineNumber));
   const ambiguousDays = flight.diagnostics.filter(({ code, lineNumber }) =>
-    code === "ambiguous_fix_day" && lineNumber !== null && lineNumber >= firstLine && lineNumber <= lastLine);
+    code === "ambiguous_fix_day" && lineNumber !== null && lineNumber >= firstLine && lineNumber <= lastLine && !datedLines.has(lineNumber));
   const startM = selected?.start.evidence.heightM ?? null;
   const finishM = selected?.finish.evidence.heightM ?? null;
   const heightRecordConflicts = selected
-    ? pressureConflicts(flight, [selected.start.evidence, selected.finish.evidence]) : [];
+    ? pressureConflicts(flight, [selected.start.evidence, selected.finish.evidence], delayed.elapsedByIndex) : [];
+  const uncertainHeightDay = selected && (
+    [selected.start.evidence, selected.finish.evidence].some(({ before, after, fraction }) =>
+      (fraction < 1 && delayed.uncertainPressures.has(before.elapsedSeconds)) ||
+      (fraction > 0 && delayed.uncertainPressures.has(after.elapsedSeconds))) ||
+    pressureCeilingTimes(delayed.uncertainPressures, heights).some((time) =>
+      time >= selected.start.evidence.elapsedSeconds && time <= selected.finish.evidence.elapsedSeconds)
+  );
   const altitudeOutOfScope = selected && (
-    (startM !== null && startM >= diamondProfile.pressureAltitudeCeilingM) ||
-    (finishM !== null && finishM >= diamondProfile.pressureAltitudeCeilingM) ||
+    crossingReachesPressureCeiling(selected.start.evidence, heights) ||
+    crossingReachesPressureCeiling(selected.finish.evidence, heights) ||
+    pressureCeilingTimes(delayed.pressuresByTime, heights).some((time) =>
+      time >= selected.start.evidence.elapsedSeconds && time <= selected.finish.evidence.elapsedSeconds) ||
     flight.fixes.some((fix) => {
       const time = fix.time?.elapsedSeconds;
       return time != null && time >= selected.start.evidence.elapsedSeconds &&
         time <= selected.finish.evidence.elapsedSeconds &&
-        Math.max(fix.pressureM ?? -Infinity, heights.at(fix.pressureM).heightM ?? -Infinity) >=
-          diamondProfile.pressureAltitudeCeilingM;
+        reachesPressureCeiling(fix.pressureM, heights);
     })
   );
   const calculation = selected && !altitudeOutOfScope && heightRecordConflicts.length === 0 &&
@@ -125,11 +140,14 @@ export function evaluateDiamondFlight(flight: ImportedIgc, input: EvaluationInpu
   const calculationStatus = altitudeOutOfScope ? "altitude_scope_unsupported"
     : heightRecordConflicts.length > 0 ? "height_time_ambiguity"
     : calculation === null ? "unavailable"
-    : ambiguousDays.length > 0 ? "time_ambiguity"
+    : ambiguousDays.length > 0 || uncertainHeightDay ? "time_ambiguity"
     : heights.settings.heightCorrectionMode === "pressure_raw" ? "raw_analysis_only" : "conditional";
-  const continuityNeedsReview = ambiguousDays.length > 0 || continuity.position.conflictingFixes.length > 0 ||
-    [continuity.position, continuity.pressure, continuity.gnssHeight]
-      .some(({ longGaps, repeatedShortGaps }) => longGaps.length > 0 || repeatedShortGaps);
+  const performances = evaluatePerformances(flight, positions, release, end, heights, selections.performances,
+    input.heightSelection?.heightCorrectionMode === "pressure_calibrated" ? input.heightSelection.calibration : null, evaluationAsOf, delayed);
+  const continuityNeedsReview = ambiguousDays.length > 0 ||
+    performances.claims.some(({ evidence }) => evidence.continuity === "review_required") ||
+    (release === null && continuityWarnings(gapSummary(flight.fixes.filter(isTimedFix)
+      .filter((fix) => isPositionFix(fix) || fix.pressureM !== null), flight.fixes, undefined, delayed.elapsedByIndex)).length > 0);
 
   return {
     schemaVersion: 1,
@@ -151,9 +169,7 @@ export function evaluateDiamondFlight(flight: ImportedIgc, input: EvaluationInpu
       evidence: recordedEvidence(end, heights) } : null,
     eventProposals,
     statistics,
-    performances: evaluatePerformances(flight, positions, release, end, heights, selections.performances,
-      input.heightSelection?.heightCorrectionMode === "pressure_calibrated" ? input.heightSelection.calibration : null,
-      evaluationAsOf),
+    performances,
     claims: [{
       claimType: "diamond_distance",
       profileId: diamondProfile.id,
@@ -186,12 +202,20 @@ export function evaluateDiamondFlight(flight: ImportedIgc, input: EvaluationInpu
   } as const;
 }
 
-function pressureConflicts(flight: ImportedIgc, crossings: readonly ReturnType<typeof interpolatedEvidence>[]) {
-  const usedTimes = new Set(crossings.flatMap(({ before, after, fraction }) =>
-    fraction === 0 ? [before.elapsedSeconds] : fraction === 1 ? [after.elapsedSeconds]
-      : [before.elapsedSeconds, after.elapsedSeconds]));
+function pressureConflicts(flight: ImportedIgc, crossings: readonly ReturnType<typeof interpolatedEvidence>[],
+  delayedTimes: ReadonlyMap<number, number>,
+) {
+  const usedFixes = crossings.flatMap(({ before, after, fraction }) => fraction === 0 ? [before] : fraction === 1 ? [after] : [before, after]);
+  const usedTimes = new Map(usedFixes.map((fix) => [fix.elapsedSeconds, fix]));
   const atUsedTimes = flight.fixes.filter(isTimedFix).filter((fix) =>
     usedTimes.has(fix.time.elapsedSeconds) && fix.pressureM !== null);
+  for (const [index, elapsedSeconds] of delayedTimes) {
+    const anchor = usedTimes.get(elapsedSeconds);
+    const fix = flight.fixes[index]!;
+    if (anchor && fix.time && fix.pressureM !== null) {
+      atUsedTimes.push({ ...fix, time: { ...fix.time, elapsedSeconds, timestampUtc: anchor.timestampUtc } });
+    }
+  }
   const conflicted = new Set<number>();
   const firstPressure = new Map<number, number>();
   for (const fix of atUsedTimes) {

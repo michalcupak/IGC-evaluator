@@ -1,16 +1,32 @@
 import { cachedProjection, distanceCourseFrames, lineCrossings, observeTurnpoint, turnEvidence, turnProof,
-  type TurnObservation, type TurnProof } from "./course-zones.js";
+  type AdjacentCrossingPath, type TurnObservation, type TurnProof } from "./course-zones.js";
 import type { PositionGapTimes } from "./flight-analysis.js";
-import { recordedEvidence, type fixReference, type Heights, type PositionFix, type interpolatedEvidence } from "./flight-evidence.js";
+import { interpolatedEvidence, isPositionFix, recordedEvidence,
+  type delayedFixEvidence, type fixReference, type Heights, type PositionFix } from "./flight-evidence.js";
 import { distanceWgs84M, type Coordinates } from "./geodesy.js";
-import type { ImportedIgc } from "./igc.js";
-import { diamondProfile } from "./m3-rules.js";
+import type { IgcFix, ImportedIgc } from "./igc.js";
+import { crossingReachesPressureCeiling, diamondProfile, reachesPressureCeiling } from "./m3-rules.js";
 
 export type PointEvidence = ReturnType<typeof recordedEvidence> | ReturnType<typeof interpolatedEvidence>;
 export type HeightSource = Heights["settings"]["heightCorrectionMode"] | "gnss_pr";
 export type DistanceType = "straight" | "goal" | "three_turnpoint" | "out_and_return" | "triangle";
-type Endpoint = { evidence: PointEvidence; directionAfter?: ReturnType<typeof fixReference> | null };
-export type PerformancePoint = Endpoint & { name: string };
+type Endpoint = {
+  evidence: PointEvidence;
+  directionAfter?: ReturnType<typeof fixReference> | null;
+  reviewId?: string;
+  comparedTimes?: readonly number[];
+  adjacentAgreement?: AdjacentCrossingPath;
+  gap?: boolean;
+  ambiguousDay?: boolean;
+};
+type CrossingPair = { a: Endpoint; b: Endpoint };
+export type PerformancePoint = Endpoint & {
+  name: string;
+  alternativeCrossings?: readonly {
+    evidence: ReturnType<typeof interpolatedEvidence>;
+    directionAfter: ReturnType<typeof fixReference> | null;
+  }[];
+};
 type Waypoint = NonNullable<ImportedIgc["originalDeclaration"]>["route"][number];
 type StartKind = "release" | "line";
 type FinishKind = "fix" | "line";
@@ -28,6 +44,7 @@ export interface DistanceVariant {
   courseM: number;
   distanceFromRollM: number | null;
   score: ReturnType<typeof distanceScore> | null;
+  possibleM?: number;
   issue: string | null;
   requestedFor: DistanceClaim | null;
 }
@@ -44,19 +61,27 @@ export interface DistanceAttempt extends SearchStats {
   heightSource: HeightSource;
 }
 
+export function isDeclaredLineVariant(variant: DistanceVariant, route: readonly Waypoint[]) {
+  return variant.startKind === "line" && variant.finishKind === "line" && variant.waypoints.length === route.length &&
+    variant.waypoints.every(({ lat, lon }, index) => lat === route[index]!.coordinates.lat && lon === route[index]!.coordinates.lon);
+}
+
 function newSearchStats(): SearchStats {
   return { testedFinishGeometries: 0, unprovenFinishGeometries: 0, provenSequences: 0, issue: null };
 }
 
 export interface DistanceTrack {
   positions: readonly PositionFix[];
+  source: readonly IgcFix[];
   fixes: readonly TrackPoint[];
   endElapsedSeconds: number;
   release: TrackPoint;
   heights: Heights;
   gapTimes: PositionGapTimes;
   coveredDuplicateEnds: ReadonlySet<number>;
-  issue: (start: PointEvidence, finish: PointEvidence, source: HeightSource, directionAfter?: ReturnType<typeof fixReference> | null) => string | null;
+  delayed: ReturnType<typeof delayedFixEvidence>;
+  issue: (start: PointEvidence, finish: PointEvidence, source: HeightSource,
+    directionAfter?: ReturnType<typeof fixReference> | null, startTimes?: readonly number[], finishTimes?: readonly number[]) => string | null;
   declarationIssue: string | null;
 }
 
@@ -96,14 +121,28 @@ function candidate(
   track: DistanceTrack, source: HeightSource, type: DistanceType, startKind: StartKind, finishKind: FinishKind,
   waypoints: readonly Coordinates[], turnpointOrder: readonly number[], start: Endpoint, finish: Endpoint,
   courseM: number, turns: readonly PerformancePoint[], cylinderCount: number, distanceFromRollM: number | null = null,
+  geometry: CrossingPair = { a: start, b: finish },
 ): DistanceVariant {
   const a = height(start.evidence, source);
   const b = height(finish.evidence, source);
   const needsDeclaration = startKind === "line" || type !== "straight";
-  const issue = (needsDeclaration ? track.declarationIssue : null) ?? track.issue(start.evidence, finish.evidence, source, finish.directionAfter) ??
+  const reviewStart = start.reviewId && !start.comparedTimes;
+  const reviewFinish = finish.reviewId && !finish.comparedTimes;
+  const tape = reviewStart && reviewFinish ? "startovní a cílové pásky." : reviewStart ? "startovní pásky." : "cílové pásky.";
+  const positionIssue = start.ambiguousDay || finish.ambiguousDay ? "Nejednoznačné datum fixu v důkazu u " + tape :
+    start.gap || finish.gap ? "Průlet přes mezeru v polohovém záznamu u " + tape :
+    reviewStart || reviewFinish ? "Rozporné fixy se stejným časem mohou změnit průlet u " + tape : null;
+  const aboveCeiling = source !== "gnss_pr" && (
+    (start.evidence.kind === "interpolated" && crossingReachesPressureCeiling(start.evidence, track.heights)) ||
+    (finish.evidence.kind === "interpolated" && crossingReachesPressureCeiling(finish.evidence, track.heights))
+  );
+  const issue = (needsDeclaration ? track.declarationIssue : null) ?? positionIssue ??
+    track.issue(geometry.a.evidence, geometry.b.evidence, source, finish.directionAfter, start.comparedTimes, finish.comparedTimes) ??
+    (aboveCeiling ? "Tlaková výška v úseku dosahuje hranice podporovaného rozsahu 15 000 m." : null) ??
     (a === null || b === null ? "Chybí použitelná výška startu nebo cíle." : null);
   return {
-    id: [type, startKind, finishKind, turnpointOrder.join(","), source, start.evidence.elapsedSeconds, finish.evidence.elapsedSeconds].join(":"),
+    id: [type, startKind, finishKind, turnpointOrder.join(","), source, start.evidence.elapsedSeconds,
+      finish.evidence.elapsedSeconds, ...[start.reviewId, finish.reviewId].filter(Boolean)].join(":"),
     type, startKind, finishKind, heightSource: source, waypoints, turnpointOrder, courseM, distanceFromRollM,
     points: [{ name: startKind === "release" ? "Vypnutí" : "Startovní páska",
       evidence: start.evidence, directionAfter: start.directionAfter ?? null }, ...turns,
@@ -158,28 +197,86 @@ function startAndFinishSettings(track: DistanceTrack, route: ReturnType<typeof d
   if (!route) return null;
   const from = track.release.evidence.elapsedSeconds;
   const lastTime = track.endElapsedSeconds;
-  const valid = (crossing: ReturnType<typeof lineCrossings>[number]) =>
-    !crossing.needsReview && crossing.evidence.elapsedSeconds >= from &&
-    crossing.evidence.elapsedSeconds <= lastTime && (crossing.directionAfter?.elapsedSeconds ?? -Infinity) <= lastTime;
-  const starts: Endpoint[] = startKind === "release" ? [track.release]
-    : lineCrossings(track.positions, route.start, "start", track.heights, track.gapTimes, projection, track.coveredDuplicateEnds)
-      .filter(valid);
-  const finishes: Endpoint[] = finish ? [finish]
-    : lineCrossings(track.positions, route.finish, "finish", track.heights, track.gapTimes, projection, track.coveredDuplicateEnds)
-      .filter(valid);
+  function endpoints(frame: Parameters<typeof lineCrossings>[1], role: "start" | "finish") {
+    const byBracket = new Map<string, Endpoint[]>();
+    for (const crossing of lineCrossings(track.positions, frame, role, track.heights, track.gapTimes,
+      projection, track.coveredDuplicateEnds, track.source, track.delayed)) {
+      const { id, evidence, directionAfter, reviewReasons, alternativesAgree, adjacentAgreement } = crossing;
+      const times = [evidence.before.elapsedSeconds, evidence.after.elapsedSeconds];
+      const comparable = alternativesAgree || adjacentAgreement !== undefined;
+      const group = adjacentAgreement ? "adjacent:" + adjacentAgreement.elapsedSeconds : alternativesAgree ? times.join(":") : id;
+      const alternatives = byBracket.get(group) ?? [];
+      alternatives.push({
+        evidence, directionAfter,
+        ...(comparable ? { comparedTimes: times, adjacentAgreement, reviewId: id } : crossing.needsReview ? {
+          reviewId: id, gap: reviewReasons.some((reason) => reason === "gap_or_missing_fix" || reason === "short_gap"),
+          ambiguousDay: reviewReasons.includes("ambiguous_fix_day"),
+        } : {}),
+      });
+      byBracket.set(group, alternatives);
+    }
+    return [...byBracket.values()].flatMap((alternatives) => {
+      const inWindow = alternatives.filter(({ evidence, directionAfter }) =>
+        evidence.elapsedSeconds >= from && evidence.elapsedSeconds <= lastTime &&
+        (directionAfter?.elapsedSeconds ?? -Infinity) <= lastTime);
+      return inWindow.length === 0 ? [] : inWindow.length === alternatives.length ? [inWindow]
+        : inWindow.map(({ comparedTimes: _compared, adjacentAgreement: _adjacent, ...endpoint }) => [endpoint]);
+    });
+  }
+  const starts: Endpoint[][] = startKind === "release" ? [[track.release]]
+    : endpoints(route.start, "start");
+  const finishes: Endpoint[][] = finish ? [[finish]]
+    : endpoints(route.finish, "finish");
   return { starts, finishes };
 }
 
-function leastCylinderProofs(observations: readonly TurnObservation[], from: number, to: number) {
+function compareCrossingOptions(options: DistanceVariant[], starts: readonly Endpoint[], finishes: readonly Endpoint[], missing: number,
+  hasDelayedOptions: boolean,
+) {
+  if (options.length + missing <= 1 || !options.length) return options[0];
+  const keepAlternatives = hasDelayedOptions || starts[0]?.adjacentAgreement !== undefined || finishes[0]?.adjacentAgreement !== undefined;
+  const ranked = options.sort((a, b) => compareMeasuredDistance(a, b) ||
+    (keepAlternatives && a.score && b.score ? a.score.lossM - b.score.lossM : 0));
+  const best = ranked[0]!;
+  const worst = ranked.at(-1)!;
+  const incomplete = missing > 0 || ranked.some(({ issue, score }) => issue !== null || score?.officialM == null);
+  const variant = incomplete
+    ? { ...best, issue: best.issue ?? "Rozporné fixy mohou změnit platnost posloupnosti průletů nebo výškové podmínky." }
+    : best.score!.officialM! > worst.score!.officialM! ? { ...worst, possibleM: best.score!.officialM! } : worst;
+  if (!keepAlternatives) return variant;
+
+  function withAlternatives(point: PerformancePoint, endpoints: readonly Endpoint[], calculated: readonly PerformancePoint[]) {
+    const seen = new Set<string>();
+    const alternativeCrossings = [point, ...endpoints, ...calculated].flatMap(({ evidence, directionAfter }, index) => {
+      if (evidence.kind !== "interpolated") return [];
+      const key = [evidence.before.fixIndex, evidence.after.fixIndex, evidence.fraction].join(":");
+      if (seen.has(key)) return [];
+      seen.add(key);
+      return index === 0 ? [] : [{ evidence, directionAfter: directionAfter ?? null }];
+    });
+    return alternativeCrossings.length ? { ...point, alternativeCrossings } : point;
+  }
+  return { ...variant, points: [withAlternatives(variant.points[0]!, starts, ranked.map(({ points }) => points[0]!)),
+    ...variant.points.slice(1, -1), withAlternatives(variant.points.at(-1)!, finishes, ranked.map(({ points }) => points.at(-1)!))] };
+}
+
+function leastCylinderProofs(observations: readonly TurnObservation[], from: number, to: number,
+  local: (observation: TurnObservation) => readonly TurnObservation[],
+) {
   // At each turn the future depends only on the arrival time and number of cylinder deductions.
   let arrivals: (readonly TurnProof[] | null)[] = [[]];
   for (const observation of observations) {
+    const regions = [observation, ...local(observation)];
     const next: (readonly TurnProof[] | null)[] = Array.from({ length: arrivals.length + 1 }, () => null);
     for (const [count, proofs] of arrivals.entries()) {
       if (!proofs) continue;
       const previousTime = proofs.at(-1)?.time ?? from;
       for (const kind of ["sector", "cylinder"] as const) {
-        const proof = turnProof(observation, previousTime, to, kind);
+        let proof: TurnProof | null = null;
+        for (const region of regions) {
+          const nextProof = turnProof(region, previousTime, to, kind);
+          if (nextProof && (proof === null || nextProof.time < proof.time)) proof = nextProof;
+        }
         const index = count + Number(kind === "cylinder");
         if (proof && proof.time < (next[index]?.at(-1)?.time ?? Infinity)) next[index] = [...proofs, proof];
       }
@@ -187,6 +284,91 @@ function leastCylinderProofs(observations: readonly TurnObservation[], from: num
     arrivals = next;
   }
   return arrivals.find((proofs) => proofs !== null) ?? null;
+}
+
+function matchesCrossingChoices(a: Endpoint, b: Endpoint) {
+  if (!a.comparedTimes && !b.comparedTimes) return true;
+  function choices({ evidence, adjacentAgreement }: Endpoint) {
+    const fixes = evidence.kind === "recorded" ? [evidence] : [evidence.before, evidence.after];
+    return adjacentAgreement ? [...fixes, { elapsedSeconds: adjacentAgreement.elapsedSeconds, fixIndex: adjacentAgreement.fixIndices[1] }]
+      : fixes;
+  }
+  const otherChoices = choices(b);
+  return choices(a).every((first) => otherChoices.every((second) =>
+    first.elapsedSeconds !== second.elapsedSeconds || first.fixIndex === second.fixIndex));
+}
+
+function crossingHeightAnchors({ evidence }: Endpoint) {
+  if (evidence.kind !== "interpolated") return [];
+  return [{ fix: evidence.before, fraction: 1 - evidence.fraction }, { fix: evidence.after, fraction: evidence.fraction }]
+    .filter(({ fraction }) => fraction > 0);
+}
+
+function delayedHeightPairs(track: DistanceTrack, source: HeightSource, pair: CrossingPair, positionAt: (index: number) => IgcFix): CrossingPair[] {
+  const result = [pair];
+  if (track.delayed.alternativesByIndex.size === 0) return result;
+  type Choice = { indices: number[]; weight: number; low: PositionFix; high: PositionFix; unusable?: PositionFix };
+  const choices = new Map<string, Choice>();
+  const heightAt = (fix: PositionFix) => source === "gnss_pr" ? fix.gnssM : track.heights.at(fix.pressureM).heightM;
+  const rawHeight = (fix: PositionFix) => source === "gnss_pr" ? fix.gnssM : fix.pressureM;
+  for (const [point, sign] of [[pair.a, 1], [pair.b, -1]] as const) {
+    for (const { fix, fraction } of crossingHeightAnchors(point)) {
+      const original = positionAt(fix.fixIndex);
+      const alternatives = track.delayed.alternativesByIndex.get(fix.fixIndex);
+      if (!alternatives || !isPositionFix(original)) continue;
+      const key = [fix.elapsedSeconds, fix.coordinates?.lat, fix.coordinates?.lon, rawHeight(original)].join(":");
+      let choice = choices.get(key);
+      if (!choice) {
+        choice = { indices: [], weight: 0, low: original, high: original };
+        choices.set(key, choice);
+        const value = rawHeight(original);
+        for (const alternate of alternatives) {
+          const raw = rawHeight(alternate);
+          if (raw === null || raw === value) continue;
+          const measured = heightAt(alternate);
+          if (measured === null || (source !== "gnss_pr" && reachesPressureCeiling(raw, track.heights))) {
+            choice.unusable ??= alternate;
+            continue;
+          }
+          if (measured < (heightAt(choice.low) ?? Infinity)) choice.low = alternate;
+          if (measured > (heightAt(choice.high) ?? -Infinity)) choice.high = alternate;
+        }
+      }
+      choice.indices.push(fix.fixIndex);
+      choice.weight += sign * fraction;
+    }
+  }
+
+  // The loss is linear in the measured endpoint heights. Reuse a single choice for a fix
+  // contributing to both crossings, and evaluate the two extreme losses.
+  const seen = new Set<string>();
+  for (const mode of ["low", "high", "unusable"] as const) {
+    const replacements = new Map<number, PositionFix>();
+    for (const { indices, weight, low, high, unusable } of choices.values()) {
+      const selected = mode === "unusable" ? unusable : weight === 0 ? undefined : (mode === "low") === (weight > 0) ? low : high;
+      if (selected && track.delayed.elapsedByIndex.has(selected.index)) {
+        for (const index of indices) replacements.set(index, selected);
+      }
+    }
+    if (replacements.size === 0) continue;
+    const key = [...replacements.values()].map(({ index }) => index).join(":");
+    if (seen.has(key)) continue;
+    seen.add(key);
+    function replace(endpoint: Endpoint): Endpoint {
+      const { evidence } = endpoint;
+      if (evidence.kind !== "interpolated") return endpoint;
+      const before = evidence.fraction < 1 ? replacements.get(evidence.before.fixIndex) : undefined;
+      const after = evidence.fraction > 0 ? replacements.get(evidence.after.fixIndex) : undefined;
+      if (!before && !after) return endpoint;
+      const first = before ?? positionAt(evidence.before.fixIndex);
+      const last = after ?? positionAt(evidence.after.fixIndex);
+      if (!isPositionFix(first) || !isPositionFix(last)) return endpoint;
+      const crossing = interpolatedEvidence(first, last, evidence.fraction, track.heights, evidence.coordinates);
+      return { ...endpoint, evidence: { ...crossing, representativeFix: evidence.representativeFix } };
+    }
+    result.push({ a: replace(pair.a), b: replace(pair.b) });
+  }
+  return result;
 }
 
 function orderedSubsets(indices: readonly number[]): number[][] {
@@ -212,6 +394,9 @@ export function declaredDistances(
   const zoneCache = new Map<string, TurnObservation>();
   const cylinderCache = new Map<Waypoint, TurnObservation>();
   const projection = cachedProjection();
+  const delayedPositions = new Map([...track.delayed.positionGroups.values()].flatMap(({ positions }) =>
+    positions.map((fix) => [fix.index, fix] as const)));
+  const positionAt = (index: number) => delayedPositions.get(index) ?? track.source[index]!;
 
   function cylinderCompletion(turns: readonly Waypoint[]) {
     let time = track.release.evidence.elapsedSeconds;
@@ -219,7 +404,7 @@ export function declaredDistances(
       let observation = cylinderCache.get(turn);
       if (!observation) {
         observation = observeTurnpoint(track.positions, { center: turn.coordinates, forwardAzimuthDeg: 0, sectorAvailable: false },
-          track.gapTimes, projection, track.coveredDuplicateEnds);
+          track.gapTimes, projection, track.coveredDuplicateEnds, track.delayed.positionConflicts);
         cylinderCache.set(turn, observation);
       }
       const next = turnProof(observation, time, Infinity, "cylinder");
@@ -234,7 +419,8 @@ export function declaredDistances(
       const key = [frame.center.lat, frame.center.lon, frame.forwardAzimuthDeg, frame.sectorAvailable].join(":");
       const existing = zoneCache.get(key);
       if (existing) return existing;
-      const next = observeTurnpoint(track.positions, frame, track.gapTimes, projection, track.coveredDuplicateEnds);
+      const next = observeTurnpoint(track.positions, frame, track.gapTimes, projection, track.coveredDuplicateEnds,
+        track.delayed.positionConflicts);
       // Most series share only the earlier turnpoint orientations.
       if (zoneCache.size >= 12) zoneCache.delete(zoneCache.keys().next().value!);
       zoneCache.set(key, next);
@@ -314,21 +500,59 @@ export function declaredDistances(
             distanceWgs84M(turns[2]!.coordinates, turns[0]!.coordinates)
           : frames.legsM.reduce((sum, leg) => sum + leg, 0);
         const observed = observations(frames);
-        for (const a of options.starts) {
-          for (const b of options.finishes) {
-            if (a.evidence.elapsedSeconds >= b.evidence.elapsedSeconds ||
-                (a.directionAfter?.elapsedSeconds ?? -Infinity) > b.evidence.elapsedSeconds) continue;
-            const proof = leastCylinderProofs(observed, a.evidence.elapsedSeconds, b.evidence.elapsedSeconds);
-            if (!proof) continue;
-            hasSequence = true;
-            for (const stats of metrics) stats.provenSequences++;
-            const points = proof.map((hit, index) => ({ name: "OB " + indices[index] + " · " + turns[index]!.name +
-              " · " + (hit.kind === "sector" ? "sektor" : "válec"), evidence: turnEvidence(observed[index]!, hit, track.heights) }));
+        for (const starts of options.starts) {
+          for (const finishes of options.finishes) {
+            const pairs = starts.flatMap((a) => finishes.flatMap((b) => matchesCrossingChoices(a, b) ? [{ a, b }] : []));
+            const allChoicesPaired = new Set(pairs.map(({ a }) => a)).size === starts.length &&
+              new Set(pairs.map(({ b }) => b)).size === finishes.length;
+            const combinations = pairs.length + Number(!allChoicesPaired);
+            const sequences = pairs.flatMap(({ a, b }) => {
+              // In the local comparison the following fix establishes direction.
+              // The interpolated crossing is the start of that interpretation.
+              const startTime = a.comparedTimes && a.adjacentAgreement === undefined ? Math.max(a.evidence.elapsedSeconds,
+                a.directionAfter?.elapsedSeconds ?? -Infinity) : a.evidence.elapsedSeconds;
+              const finishTime = b.evidence.elapsedSeconds;
+              if (startTime >= finishTime || (a.directionAfter?.elapsedSeconds ?? -Infinity) > finishTime) return [];
+              const startPath = a.adjacentAgreement;
+              const finishPath = b.adjacentAgreement;
+              const paths = [startPath, finishPath].filter((path, index): path is AdjacentCrossingPath => path !== undefined &&
+                (index === 0 || path.elapsedSeconds !== startPath?.elapsedSeconds));
+              const localTracks = paths.map(({ fixIndices, elapsedSeconds }) => {
+                const positions = fixIndices.map(positionAt).filter(isPositionFix);
+                // Both intervals were checked before the tape was allowed to use this path.
+                const covered = new Set(fixIndices.slice(1));
+                const conflicts = new Set(track.delayed.positionConflicts);
+                if (!track.delayed.uncertainPositionTimes.has(elapsedSeconds)) conflicts.delete(elapsedSeconds);
+                return { positions, covered, conflicts };
+              });
+              const proof = leastCylinderProofs(observed, startTime, finishTime, ({ frame }) =>
+                localTracks.map(({ positions, covered, conflicts }) => observeTurnpoint(positions, frame, track.gapTimes, projection, covered, conflicts)));
+              return proof ? [{ a, b, cylinders: proof.filter(({ kind }) => kind === "cylinder").length,
+                points: proof.map((hit, index) => ({ name: "OB " + indices[index] + " · " + turns[index]!.name +
+                  " · " + (hit.kind === "sector" ? "sektor" : "válec"), evidence: turnEvidence(observed[index]!, hit, track.heights) })),
+              }] : [];
+            });
+            if (combinations > 0 && sequences.length === combinations &&
+                sequences.every(({ a, b }) => (!a.reviewId || a.comparedTimes) && (!b.reviewId || b.comparedTimes))) {
+              hasSequence = true;
+              for (const stats of metrics) stats.provenSequences++;
+            }
             for (const source of sources) {
               const selectedRequests = requesters.filter(({ heightSource }) => source === heightSource);
               if (!eligibleSources.has(source) && !selectedRequests.length) continue;
-              const option = candidate(track, source, type, startKind, finishKind, waypoints, indices, a, b,
-                courseM, points, proof.filter(({ kind }) => kind === "cylinder").length);
+              const candidates = sequences.flatMap(({ a, b, points, cylinders }) => delayedHeightPairs(track, source, { a, b }, positionAt)
+                .map((pair) => candidate(track, source, type, startKind, finishKind, waypoints, indices, pair.a, pair.b,
+                  courseM, points, cylinders, null, { a, b })));
+              const hasDelayedCrossing = delayedPositions.size > 0 && [...starts, ...finishes].some(({ evidence, directionAfter }) =>
+                (evidence.kind === "interpolated" && (delayedPositions.has(evidence.before.fixIndex) || delayedPositions.has(evidence.after.fixIndex))) ||
+                (directionAfter != null && delayedPositions.has(directionAfter.fixIndex)));
+              const compared = compareCrossingOptions(candidates, starts, finishes, combinations - sequences.length,
+                candidates.length > sequences.length || hasDelayedCrossing);
+              if (!compared) continue;
+              const unresolvedPressure = source !== "gnss_pr" && track.delayed.unlocatedPressures.size > 0 &&
+                [...starts, ...finishes].flatMap(crossingHeightAnchors).some(({ fix }) => track.delayed.unlocatedPressures.has(fix.elapsedSeconds));
+              const option = !compared.issue && unresolvedPressure
+                ? { ...compared, issue: "Opožděná tlaková výška v důkazu průletu nemá přiřazenou polohu." } : compared;
               for (const { claim } of selectedRequests) {
                 const current = requestedBySource.get(claim);
                 if (!current || compareDistance(option, current) < 0) {
@@ -340,8 +564,10 @@ export function declaredDistances(
               if (!best || compareDistance(option, best) < 0) bestBySource.set(source, option);
               const measured = measuredBySource.get(source);
               if (!measured || compareMeasuredDistance(option, measured) < 0) measuredBySource.set(source, option);
-              for (const key of ["start:" + source + ":" + a.evidence.elapsedSeconds,
-                "finish:" + source + ":" + b.evidence.elapsedSeconds]) {
+              for (const [name, endpoint] of [["start", starts[0]!], ["finish", finishes[0]!]] as const) {
+                const group = endpoint.adjacentAgreement ? "adjacent:" + endpoint.adjacentAgreement.elapsedSeconds
+                  : endpoint.comparedTimes?.join(":") ?? endpoint.reviewId ?? endpoint.evidence.elapsedSeconds;
+                const key = name + ":" + source + ":" + group;
                 const existing = byCrossing.get(key);
                 if (!existing || compareDistance(option, existing) < 0) byCrossing.set(key, option);
               }

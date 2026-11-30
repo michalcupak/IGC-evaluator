@@ -164,8 +164,14 @@ function matchesEnd(value: unknown, fixIndex: unknown) {
 
 function performancePoints(value: unknown) {
   return Array.isArray(value) && value.every((entry) => {
-    const { evidence, name, directionAfter } = object(entry);
-    return typeof name === "string" && (directionAfter == null || fixLink(directionAfter)) && pointEvidence(evidence);
+    const { evidence, name, directionAfter, alternativeCrossings } = object(entry);
+    return typeof name === "string" && (directionAfter == null || fixLink(directionAfter)) && pointEvidence(evidence) &&
+      (alternativeCrossings === undefined || (object(evidence).kind === "interpolated" &&
+        Array.isArray(alternativeCrossings) && alternativeCrossings.every((entry) => {
+          const { evidence, directionAfter } = object(entry);
+          return pointEvidence(evidence) && object(evidence).kind === "interpolated" &&
+            (directionAfter === null || fixLink(directionAfter));
+        })));
   });
 }
 
@@ -183,9 +189,11 @@ function distanceVariant(value: unknown) {
   if (!variantShape(variant) || typeof variant.id !== "string" || !finite(variant.courseM) ||
       !optionalNumber(variant.distanceFromRollM) || !performancePoints(variant.points) ||
       !Array.isArray(variant.waypoints) || !variant.waypoints.every(coordinates)) return false;
-  if (variant.score === null) return true;
+  if (variant.score === null) return variant.possibleM === undefined;
   const score = object(variant.score);
-  return optionalNumber(score.officialM) && [score.lossM, score.limitM, score.zoneDeductionM, score.heightDeductionM].every(finite);
+  return optionalNumber(score.officialM) && [score.lossM, score.limitM, score.zoneDeductionM, score.heightDeductionM].every(finite) &&
+    (variant.possibleM === undefined || (finite(variant.possibleM) && finite(score.officialM) &&
+      Number(variant.possibleM) > Number(score.officialM)));
 }
 
 function matchesRecordedPosition(value: unknown, index: unknown) {

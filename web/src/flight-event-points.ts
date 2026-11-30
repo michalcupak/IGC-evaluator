@@ -1,6 +1,7 @@
 import type { EvaluationSnapshot } from "../../src/evaluation.js";
 import type { Coordinates } from "../../src/geodesy.js";
 import type { ImportedIgc } from "../../src/igc.js";
+import { isDeclaredLineVariant } from "../../src/performance-distance.js";
 import type { PerformancePreview } from "../../src/performance-preview.js";
 import type { FixEvidence, FlightEvent } from "./flight-events.js";
 
@@ -10,6 +11,7 @@ type TapeCandidate = { evidence: FixEvidence; status: string; eligibility?: stri
 export const eligibilityLabels: Record<string, string> = {
   before_release: "Před vypnutím", after_end: "Po konci úseku", eligible: "Použitelné", in_window: "V úseku",
   needs_position_review: "Rozporné polohy", needs_gap_review: "Mezera k posouzení", release_required: "Čeká na vypnutí",
+  equivalent_crossing: "Alternativa téhož průletu",
   no_complete_route: "Bez navazující trati", before_required_turnpoints: "Před dosažením obou OB",
 };
 
@@ -64,7 +66,19 @@ export function flightEventPoints(result: EvaluationSnapshot, preview: Performan
   declaration: ImportedIgc["originalDeclaration"]) {
   const provisional = !!preview?.assumptions.some(({ kind }) => kind !== "rollStart");
   const stats = provisional ? preview!.statistics : result.statistics;
-  const crossings = coursePoints(provisional ? preview!.course : result.claims[0]?.course, declaration, result.selections.course, provisional);
+  const course = provisional ? preview!.course : result.claims[0]?.course;
+  const performances = preview?.results ?? result.performances;
+  const crossings = coursePoints(course, declaration, result.selections.course, provisional);
+  if (course?.selected === null && declaration && result.selections.course.startId === null && result.selections.course.finishId === null) {
+    const route = declaration.route;
+    const declared = performances?.claims.find(({ id }) => id === "diploma")?.variants.find((variant) =>
+      isDeclaredLineVariant(variant, route) && variant.points.length >= 2);
+    if (declared && crossings.length >= 2) {
+      const state = declared.issue ? "Průlet k posouzení" : provisional ? "Návrh" : "Kandidát";
+      crossings[0] = { ...crossings[0]!, evidence: declared.points[0]!.evidence, state, provisional };
+      crossings[crossings.length - 1] = { ...crossings.at(-1)!, evidence: declared.points.at(-1)!.evidence, state, provisional };
+    }
+  }
   const points: FlightEvent[] = [...manual.slice(0, 2), ...crossings, ...manual.slice(2)];
   const state = provisional ? "Návrh · statistika" : "Statistika";
   if (stats.gain?.selected) points.push(
@@ -74,11 +88,17 @@ export function flightEventPoints(result: EvaluationSnapshot, preview: Performan
   if (stats.farthest?.candidates[0]) points.push({ name: "Nejvzdálenější bod", shortName: "Max. vzdálenost",
     evidence: stats.farthest.candidates[0], state, provisional });
 
-  const endurance = (preview?.results ?? result.performances)?.claims.find(({ id }) => id === "silver_duration");
+  const endurance = performances?.claims.find(({ id }) => id === "silver_duration");
+  const duration = endurance?.actual;
+  const longer = duration == null ? undefined : endurance?.measurementAlternatives.find(({ value }) => value > duration);
   const recorded = (candidate: FixEvidence) => points.some(({ evidence }) => evidence?.kind === "recorded" &&
     candidate.kind === "recorded" && evidence.fixIndex === candidate.fixIndex);
   endurance?.points.forEach(({ name, evidence }) => {
     if (!recorded(evidence)) points.push({ name, evidence, state, provisional });
   });
+  const longerEnd = longer?.points.at(-1)?.evidence;
+  if (longerEnd && !recorded(longerEnd)) {
+    points.push({ name: "Konec delšího úseku vytrvalosti", evidence: longerEnd, state: "Kontinuita k posouzení", provisional });
+  }
   return { points, stats, provisional };
 }

@@ -185,6 +185,25 @@ test("archiv s neznámým stavem kalibrace se odmítne a zobrazený let zůstane
   await expect(page.getByRole("heading", { name: "Barogram", exact: true })).toBeVisible();
 });
 
+test("36IVALQ1 zobrazí celou vytrvalost, deklarovanou trať, obě pásky a návrh přistání", async ({ page }) => {
+  await page.goto("/");
+  const chooser = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: "Vybrat IGC", exact: true }).click();
+  await (await chooser).setFiles("references/cases/36IVALQ1/36IVALQ1.igc");
+  const panel = page.getByRole("region", { name: "Přehled výkonů" });
+  await expect(panel.getByRole("status")).toContainText("Předběžný výsledek", { timeout: 30_000 });
+  const duration = panel.getByRole("row").filter({ hasText: "Vytrvalost · 5 hodin" });
+  await expect(duration).toContainText("8:55:23");
+  await expect(duration).toContainText("Výpočtem splněno");
+  const diploma = panel.getByRole("row").filter({ hasText: "Vzdálenostní diplom" });
+  await expect(diploma).toContainText("Výpočtem splněno");
+  await expect(diploma).toContainText(/Deklarovaná trať 753,18 km/);
+  await expect(panel.getByText(/Mezera v záznamu|Rozporné fixy/)).toHaveCount(0);
+  await expect(eventRow(page, "Startovní páska · OBORA")).toContainText("08:17:49");
+  await expect(eventRow(page, "Cílová páska · MEDLANKY")).toContainText(/16:58:(30|31)/);
+  await expect(eventRow(page, "Přistání")).toContainText("17:12:33");
+});
+
 test("časovaný tlakový fix lze vybrat jako konec úseku", async ({ page }) => {
   await page.goto("/");
   const chooser = page.waitForEvent("filechooser");

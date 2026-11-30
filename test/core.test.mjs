@@ -115,6 +115,56 @@ test("dva opožděné fixy před půlnocí neposunou datum dalšího fixu", asyn
   assert.equal(parsed.diagnostics.filter(({ code }) => code === "utc_day_rollover").length, 1);
 });
 
+test("opožděné časy z předchozí večerní stopy zachovají návaznost po půlnoci v obou pořadích", async () => {
+  for (const first of ["235930", "235940"]) {
+    for (const delayed of [[first, "235950"], ["235950", first]]) {
+      const fixes = ["235910", "235930", "235950", "000010", ...delayed, "000030"].map((time) => bRecord(time));
+      const parsed = await importIgc(Buffer.from(["ALXV123", "HFDTE311225", ...fixes].join("\n")));
+      assert.deepEqual(parsed.fixes.map(({ time }) => time.elapsedSeconds), [0, 20, 40, 60, null, null, 80]);
+      assert.deepEqual(parsed.fixes.slice(4, 6).map(({ raw }) => raw), fixes.slice(4, 6));
+      assert.equal(parsed.fixes.at(-1).time.timestampUtc, "2026-01-01T00:00:30.000Z");
+      assert.equal(parsed.diagnostics.filter(({ code }) => code === "utc_day_rollover").length, 1);
+    }
+  }
+});
+
+test("opožděné fixy před i po půlnoci neposunou pokračování o den", async () => {
+  for (const delayed of [
+    ["235950", "000009"], ["000009", "235950"], ["235950", "000008", "235940", "000009"],
+    ["235950", "000008", "000009"], ["235950", "235953"], ["235953", "235950"], ["235909", "235950"],
+  ]) {
+    const fixes = ["235910", "235930", "235950", "000010", ...delayed, "000030"].map((time) => bRecord(time));
+    const parsed = await importIgc(Buffer.from(["ALXV123", "HFDTE311225", ...fixes].join("\n")));
+    assert.deepEqual(parsed.fixes.map(({ time }) => time.elapsedSeconds), [0, 20, 40, 60, ...delayed.map(() => null), 80]);
+    assert.deepEqual(parsed.fixes.slice(4, -1).map(({ raw }) => raw), fixes.slice(4, -1));
+    assert.equal(parsed.fixes.at(-1).time.timestampUtc, "2026-01-01T00:00:30.000Z");
+    assert.equal(parsed.diagnostics.filter(({ code }) => code === "utc_day_rollover").length, 1);
+  }
+});
+
+test("souvislá druhá ranní stopa dokládá druhou půlnoc i při stejném rozsahu večerních fixů", async () => {
+  for (const [morning, end] of [
+    [Array.from({ length: 32 }, (_, time) => String(time).padStart(6, "0")), 86_481],
+    [["000000", "000010", "000020", "000031", "000041"], 86_491],
+  ]) {
+    const fixes = ["235910", "235930", "235950", "000010", "000030", "235930", "235940", "235950", ...morning]
+      .map((time) => bRecord(time));
+    const parsed = await importIgc(Buffer.from(["ALXV123", "HFDTE311225", ...fixes].join("\n")));
+    assert.equal(parsed.fixes[5].time.timestampUtc, "2026-01-01T23:59:30.000Z");
+    assert.equal(parsed.fixes[8].time.timestampUtc, "2026-01-02T00:00:00.000Z");
+    assert.equal(parsed.fixes.at(-1).time.elapsedSeconds, end);
+    assert.equal(parsed.diagnostics.filter(({ code }) => code === "utc_day_rollover").length, 2);
+  }
+});
+
+test("skutečná druhá půlnoc připouští krátký výpadek fixů", async () => {
+  const fixes = ["235958", "000000", "235958", "235959", "000002", "000003"].map((time) => bRecord(time));
+  const parsed = await importIgc(Buffer.from(["ALXV123", "HFDTE311225", ...fixes].join("\n")));
+  assert.deepEqual(parsed.fixes[2].time.possibleEarlierElapsedSeconds, [0]);
+  assert.equal(parsed.fixes.at(-1).time.elapsedSeconds, 86_405);
+  assert.equal(parsed.fixes.at(-1).time.timestampUtc, "2026-01-02T00:00:03.000Z");
+});
+
 test("dlouhá mezera po půlnoci se zachová, pokud následující fix navazuje večer", async () => {
   const fixes = ["235958", "000000", "235958", "235959", "000000", "000001"].map((time) => bRecord(time));
   const parsed = await importIgc(Buffer.from(["ALXV123", "HFDTE311225", ...fixes].join("\n")));

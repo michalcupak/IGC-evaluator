@@ -3,7 +3,7 @@ import type { EvaluationSnapshot } from "./evaluation.js";
 import { administrationFields, readExcelInputs, type ExcelInputs } from "./excel-fields.js";
 import { checkLookupFix, readEventFix, readLookupSource, secondsPerDay } from "./excel-source.js";
 import { evaluationTemplateSpec, eventRows, validateRelease, writeWorkbook, type CellValue } from "./excel-workbook.js";
-import { isPositionFix, type fixReference, type recordedEvidence, type interpolatedEvidence } from "./flight-evidence.js";
+import { isCoveredFixTime, isPositionFix, type fixReference, type recordedEvidence, type interpolatedEvidence } from "./flight-evidence.js";
 import type { ImportedIgc } from "./igc.js";
 import { diamondProfile } from "./m3-rules.js";
 import { pressureHeights } from "./pressure.js";
@@ -44,6 +44,7 @@ function verifyReference(flight: ImportedIgc, proof: FixReference) {
       proof.elapsedSeconds !== fix.time.elapsedSeconds || proof.pressureRawM !== fix.pressureM || fix.raw !== proof.raw) {
     throw new Error("Uložený důkaz nesouhlasí s původním IGC v řádku " + proof.lineNumber + ".");
   }
+  return fix;
 }
 
 function sourceFix(flight: ImportedIgc, proof: FixReference) {
@@ -131,18 +132,21 @@ export async function exportEvaluationWorkbook(input: ExportInput) {
     used.set(row, { representative, evidence, place, label, heightM: finalHeight });
   }
   function addLine(row: number, proof: Crossing, directionAfter: FixReference | null, place: string) {
-    const before = sourceFix(flight, proof.before);
-    const after = sourceFix(flight, proof.after);
+    const first = verifyReference(flight, proof.before);
+    const last = verifyReference(flight, proof.after);
+    const before = readEventFix(flight, first.index);
+    const after = readEventFix(flight, last.index);
     const representative = sourceFix(flight, proof.representativeFix);
     const { fraction } = proof;
     const elapsed = before.elapsedSeconds + fraction * (after.elapsedSeconds - before.elapsedSeconds);
-    if (after.fixIndex !== before.fixIndex + 1 || after.elapsedSeconds <= before.elapsedSeconds ||
+    if (last.index <= first.index || !flight.fixes.slice(first.index + 1, last.index).every((fix) => isCoveredFixTime(fix, first, last)) ||
+        after.elapsedSeconds <= before.elapsedSeconds ||
         [before, after].some((fix) => fix.timestampUtc.slice(0, 10) !== flight.flightDate) ||
         (representative.fixIndex !== before.fixIndex && representative.fixIndex !== after.fixIndex) ||
         !Number.isFinite(fraction) || fraction < 0 || fraction > 1 ||
         !near(proof.elapsedSeconds, elapsed) || proof.timestampUtc !==
           new Date(Math.round(Date.parse(before.timestampUtc) + 1000 * (elapsed - before.elapsedSeconds))).toISOString()) {
-      throw new Error("Průlet páskou vyžaduje sousední fixy téhož dne a platný parametr interpolace.");
+      throw new Error("Průlet páskou vyžaduje návazné fixy téhož dne a platný parametr interpolace.");
     }
     const height = heights.between(before.pressureM, after.pressureM, fraction).heightM;
     if (!near(proof.heightM, height)) throw new Error("Uložená výška průletu páskou nesouhlasí s použitým režimem.");

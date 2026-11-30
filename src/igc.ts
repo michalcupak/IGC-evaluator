@@ -29,6 +29,7 @@ interface FixTime {
   readonly elapsedSeconds: number | null;
   readonly timestampUtc: string | null;
   readonly intervalSeconds: number | null;
+  readonly possibleEarlierElapsedSeconds?: readonly number[];
 }
 
 interface ExtensionField {
@@ -265,16 +266,49 @@ function findSameDayContinuation(
   lastClockBeforeRollover: number,
   firstCandidateClock: number,
 ): number | null {
+  let eveningClock: number | null = firstCandidateClock;
+  let morningClock: number | null = null;
+  let eveningStep: number | null = null;
+  let morningStep: number | null = null;
   for (let index = afterLineNumber; index < records.length; index++) {
     const { raw, lineNumber } = records[index]!;
     if (raw[0] !== "B" || raw.length < B_RECORD_BASE_LENGTH) continue;
     const clock = clockSeconds(raw.slice(1, 7));
     if (clock === null || !hasPositionOrPressure(readFixPositionAndPressure(raw))) continue;
     const interval = clock - previousClock;
-    if (interval <= HALF_DAY_SECONDS) return interval >= 0 ? lineNumber : null;
-    if (firstCandidateClock <= lastClockBeforeRollover || clock <= lastClockBeforeRollover) return null;
+    if (interval > HALF_DAY_SECONDS) {
+      eveningStep = advancingStep(eveningClock, clock, eveningStep);
+      eveningClock = clock;
+      morningClock = null;
+      morningStep = null;
+      continue;
+    }
+    // A later evening can establish its own midnight through a continuous sequence.
+    if (firstCandidateClock <= lastClockBeforeRollover && eveningClock !== null && eveningClock > lastClockBeforeRollover &&
+        followsClockCadence(SECONDS_PER_DAY - eveningClock + clock, eveningStep)) return null;
+    eveningClock = null;
+    eveningStep = null;
+    if (interval >= 0) {
+      // An earlier morning run that continues to this clock is evidence of a second day.
+      if (morningClock !== null && followsClockCadence(clock - morningClock, morningStep)) return null;
+      if (interval > 0) return lineNumber;
+    }
+    morningStep = advancingStep(morningClock, clock, morningStep);
+    morningClock = clock;
   }
   return null;
+}
+
+function advancingStep(previous: number | null, clock: number, cadence: number | null) {
+  if (previous === null) return null;
+  const step = clock - previous;
+  if (step === 0) return cadence;
+  return step > 0 && step <= LONG_FIX_INTERVAL_SECONDS ? step : null;
+}
+
+function followsClockCadence(step: number, cadence: number | null) {
+  return cadence !== null && step > 0 && step <= LONG_FIX_INTERVAL_SECONDS &&
+    step >= cadence - 2 && step <= Math.max(cadence + 2, 2 * cadence);
 }
 
 function fixClock(records: readonly IgcRecord[], dateMs: number | null, diagnostics: Diagnostic[]) {
@@ -283,6 +317,20 @@ function fixClock(records: readonly IgcRecord[], dateMs: number | null, diagnost
   let dayOffset = 0;
   let lastClockBeforeRollover: number | null = null;
   let continuationLine: number | null = null;
+  const ambiguousDayAnchors: number[] = [];
+  function earlierDays(nominal: number) {
+    if (first === null || ambiguousDayAnchors.length === 0) return {};
+    const latest = ambiguousDayAnchors.length - 1;
+    const earliest = nominal - ambiguousDayAnchors.length * SECONDS_PER_DAY;
+    if (earliest > ambiguousDayAnchors[latest]!) return {};
+    const candidates: number[] = [];
+    // A shift of k days can overlap the latest prefix before k ambiguous jumps.
+    // Each additional possible shift keeps that earlier prefix as its own bound.
+    for (let i = latest, earlier = nominal - SECONDS_PER_DAY; i >= 0 && earlier >= first; i--, earlier -= SECONDS_PER_DAY) {
+      if (earlier <= ambiguousDayAnchors[i]!) candidates.push(earlier - first);
+    }
+    return candidates.length ? { possibleEarlierElapsedSeconds: candidates } : {};
+  }
   return ({ raw, lineNumber }: IgcRecord, useForTimeline: boolean): FixTime | null => {
     if (raw.length < B_RECORD_BASE_LENGTH) {
       diagnostics.push({ lineNumber, code: "truncated_b_record" });
@@ -311,10 +359,12 @@ function fixClock(records: readonly IgcRecord[], dateMs: number | null, diagnost
           );
         }
         outOfOrder = continuationLine !== null;
+        if (!outOfOrder) ambiguousDayAnchors.push(previous);
       }
       if (outOfOrder) {
         diagnostics.push({ lineNumber, code: "out_of_order_fix_time" });
-        return { clockUtc, secondsOfDay, elapsedSeconds: null, timestampUtc: null, intervalSeconds: null };
+        const nominal = difference > HALF_DAY_SECONDS ? seconds - SECONDS_PER_DAY : seconds;
+        return { clockUtc, secondsOfDay, elapsedSeconds: null, timestampUtc: null, intervalSeconds: null, ...earlierDays(nominal) };
       }
       if (difference < 0) {
         lastClockBeforeRollover = previous - dayOffset;
@@ -338,6 +388,7 @@ function fixClock(records: readonly IgcRecord[], dateMs: number | null, diagnost
       elapsedSeconds: seconds - first,
       timestampUtc: dateMs === null ? null : new Date(dateMs + seconds * 1000).toISOString(),
       intervalSeconds,
+      ...earlierDays(seconds),
     };
   };
 }

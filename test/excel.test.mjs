@@ -433,8 +433,8 @@ test("M5 zabalí čistou v4-3 a promítne skutečné hodnocení v obou režimech
     assert.equal(text(summary.get("G10")), "Testovací hodnotitel");
     assert.match(text(fields.get("B29")), /G-podpis neověřen/);
     assert.match(text(fields.get("B34")), /09:04:14,340\/15:15:05,435 UTC/);
-    assert.match(text(fields.get("B34")), /Ověřit pohon.*\. Kontinuita k posouzení\./);
-    assert.equal(record.evidence.continuity.status, "review_required");
+    assert.match(text(fields.get("B34")), /Ověřit pohon, deklarace, logger, kontinuita\./);
+    assert.equal(record.evidence.continuity.status, "not_verified");
     assert.equal(record.evidence.propulsion.status, "not_performed");
     assert.equal(record.exportMappingVersion, "v4-3-5");
     assert.equal(record.evaluationRevision, evaluation.revision);
@@ -569,6 +569,25 @@ test("M5 zachová důkaz směru cíle a nulovou kalibrovanou výšku běžného 
     inputs: { takeoff: 0, landing: 8, administration: {} } });
   assert.equal(calibrated.record.events[3].heightM, 0);
   assert.equal(calibrated.record.events[3].representative.pressureM, 400);
+
+  const duplicated = [[35, .03, .004, 440], [35, .03, .002, 440]];
+  for (const pair of [duplicated, [...duplicated].reverse()]) {
+    const track = [...coordinates.slice(0, 5), ...pair, [40, .03, -.002, 300], [45, .03, -.004, 350]];
+    const alternativeFlight = await parse([
+      "ALXVFAP", "HFDTE090525", "HFFTYFRTYPE:LXNAV,LX9050PF", "C090525070000000000000102", "C0000000N00000000E",
+      ...route.map(([lat, lon, name]) => "C" + point(lat, lon) + name), "C0000000N00000000E",
+      ...track.map(([second, lat, lon, pressure]) =>
+        "B0800" + String(second).padStart(2, "0") + point(lat, lon) + "A" + String(pressure).padStart(5, "0") + "00800"),
+    ]);
+    const alternative = evaluationFor(alternativeFlight, undefined, evaluation.selections);
+    const exported = await exportEvaluationWorkbook({
+      ...input, flight: alternativeFlight, evaluation: alternative, inputs: { takeoff: 0, landing: 8, administration: {} },
+    });
+    const crossing = exported.record.events[38];
+    assert.ok(Math.abs(crossing.heightM - (440 - 140 * 2 / 3)) < 0.01);
+    assert.equal(crossing.representative.fixIndex, 7);
+    assert.equal(Number(value(cells(xml(unzipSync(exported.workbook), sheetPath(2))).get("L38"))), crossing.heightM);
+  }
   const parts = unzipSync(calibrated.workbook);
   const times = cells(xml(parts, sheetPath(2)));
   assert.equal(text(times.get("B3")), "VZLET · 0 m kor.");

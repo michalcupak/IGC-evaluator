@@ -1,3 +1,5 @@
+import type { Heights, interpolatedEvidence } from "./flight-evidence.js";
+
 export const ruleDocuments = [
   {
     id: "SC3-2025",
@@ -58,6 +60,23 @@ export const diamondProfile = {
     propulsion: ["SC3-2025 2.4.7", "SC3B-AL15 1.4.2"],
   },
 } as const;
+
+export function reachesPressureCeiling(pressureM: number | null, heights: Heights) {
+  return Math.max(pressureM ?? -Infinity, heights.at(pressureM).heightM ?? -Infinity) >= diamondProfile.pressureAltitudeCeilingM;
+}
+
+export function crossingReachesPressureCeiling({ before, after, fraction }: ReturnType<typeof interpolatedEvidence>, heights: Heights) {
+  return (fraction < 1 && reachesPressureCeiling(before.pressureRawM, heights)) ||
+    (fraction > 0 && reachesPressureCeiling(after.pressureRawM, heights));
+}
+
+export function pressureCeilingTimes(pressures: ReadonlyMap<number, ReadonlySet<number>>, heights: Heights) {
+  const times: number[] = [];
+  for (const [time, values] of pressures) {
+    if ([...values].some((pressure) => reachesPressureCeiling(pressure, heights))) times.push(time);
+  }
+  return times;
+}
 
 export interface EvaluationRuleSet {
   readonly policy: "implemented_editions" | "latest_at_evaluation";

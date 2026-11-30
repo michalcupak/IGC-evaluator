@@ -1,6 +1,7 @@
 import { useId, useState } from "react";
 import type { EvaluationSnapshot } from "../../src/evaluation.js";
-import type { DistanceVariant, PerformancePoint } from "../../src/performance-distance.js";
+import { continuityWarning, continuityWarningSeconds } from "../../src/flight-analysis.js";
+import { isDeclaredLineVariant, type DistanceVariant, type PerformancePoint } from "../../src/performance-distance.js";
 import { performancePresentation } from "../../src/performance-presentation.js";
 import type { PerformancePreview } from "../../src/performance-preview.js";
 import type { PerformanceSelections } from "../../src/performances.js";
@@ -64,8 +65,9 @@ function variantLabel(variant: Pick<DistanceVariant, "type" | "startKind" | "fin
     variant.finishKind === "fix" ? "cílový fix" : "cílová páska"].filter(Boolean).join(" · ");
 }
 
-export function PerformancePanel({ results, preview, previewPending, missingRelease, choices, busy, focusedFixIndex, onChange, onPoint, onVariant }: {
+export function PerformancePanel({ results, declaration, preview, previewPending, missingRelease, choices, busy, focusedFixIndex, onChange, onPoint, onVariant }: {
   results: Results | undefined;
+  declaration: EvaluationSnapshot["originalDeclaration"];
   preview: PerformancePreview | null;
   previewPending: boolean;
   missingRelease: boolean;
@@ -97,6 +99,7 @@ export function PerformancePanel({ results, preview, previewPending, missingRele
     <p className="panel-body">Tato revize pochází z doby před přidáním přehledu. Vytvořte novou revizi přepočtem letu.</p>
   </section>;
   const claims = (preview?.results ?? results).claims;
+  const largestGap = Math.max(0, ...claims.map(({ evidence }) => evidence.continuityGap?.seconds ?? 0));
   const goldDuration = claims.find(({ id }) => id === "gold_duration");
   const silverDuration = claims.find(({ id }) => id === "silver_duration");
   const sameDuration = !!silverDuration && !!goldDuration &&
@@ -113,6 +116,7 @@ export function PerformancePanel({ results, preview, previewPending, missingRele
       {preview && <p className="performance-preview" role="status"><strong>Předběžný výsledek</strong>
         <span>Podle návrhů · {preview.assumptions.map(({ kind, evidence }) => eventNames[kind] + " " + evidenceTime(evidence) + " UTC").join(" · ")}</span></p>}
       {missingRelease && <p className="calculation-input-missing" role="status">Předběžný výpočet čeká na použitelné vypnutí.</p>}
+      {largestGap > continuityWarningSeconds && <p className="calibration-warning">{continuityWarning(largestGap)}</p>}
       <div className="table-wrap" aria-busy={previewPending}>
         <table className="compact-table">
           <thead><tr><th scope="col">Podmínka a důkazy</th><th scope="col">Stav</th><th scope="col">Požadavek</th>
@@ -120,6 +124,21 @@ export function PerformancePanel({ results, preview, previewPending, missingRele
           {claims.filter(({ id }) => id !== "gold_duration" || !sameDuration).map((claim) => {
             const variant = claim.variants.find(({ id }) => id === claim.selectedVariantId) ?? null;
             const score = variant?.score;
+            const possibleLevel = claim.id === "diploma" && variant?.possibleM !== undefined
+              ? Math.floor(variant.possibleM / 250_000) * 250_000 : null;
+            const higherLevel = possibleLevel !== null && score?.officialM != null && score.officialM >= claim.threshold &&
+              possibleLevel > Math.floor(score.officialM / 250_000) * 250_000;
+            const actual = claim.actual;
+            const earlierProof = claim.measurementAlternatives.find(({ issue }) => issue === null);
+            const longerDistance = claim.unit === "distance" && actual !== null && claim.evidence.continuityGap?.kind === "long_gap"
+              ? Math.max(actual, ...claim.variants.map(({ score }) => score?.officialM ?? -Infinity)) : null;
+            const longerDuration = claim.unit === "duration" && actual !== null
+              ? claim.measurementAlternatives.find(({ value }) => value > actual) : undefined;
+            const shown = longerDuration?.value ?? actual;
+            const declaredRoute = declaration?.route;
+            const declared = claim.id === "diploma" && declaredRoute && (!variant || !isDeclaredLineVariant(variant, declaredRoute))
+              ? claim.variants.find((item) => isDeclaredLineVariant(item, declaredRoute) &&
+                (item.score?.officialM ?? -Infinity) >= claim.threshold) : undefined;
             const sharedDuration = sameDuration && claim.id === "silver_duration" ? goldDuration : undefined;
             const title = sharedDuration ? "Vytrvalost · 5 hodin" : claim.name;
             const { status, withoutCalibration, calibrationRecommended, missingInputs } = performancePresentation(claim);
@@ -136,9 +155,25 @@ export function PerformancePanel({ results, preview, previewPending, missingRele
                   {withoutCalibration && <span className="claim-badge badge-outline">bez kalibrace</span>}</div>
                   {calibrationRecommended && <small className="calibration-warning">Velmi doporučujeme doplnit kalibraci.</small>}</td>
                 <td className="numeric">{units(claim.threshold, claim.unit)}</td>
-                <td><span className="numeric">{units(claim.actual, claim.unit)}</span>
-                  {missingInputs.length > 0 && <small className="calculation-input-missing">{missingInputs[0]}</small>}</td>
-                <td className="numeric">{units(claim.difference, claim.unit)}</td>
+                <td><span className="numeric">{units(shown, claim.unit)}</span>
+                  {missingInputs.length > 0 && <small className="calculation-input-missing">{missingInputs[0]}</small>}
+                  {longerDuration && <small className="calculation-input-missing">
+                    K posouzení · pro výpočet použito {units(actual, "duration")}
+                  </small>}
+                  {earlierProof && <small className="calculation-input-missing">
+                    Podmínku dokládá úsek před mezerou · {units(earlierProof.value, claim.unit)}
+                  </small>}
+                  {longerDistance !== null && actual !== null && longerDistance > actual && <small className="calculation-input-missing">
+                    Delší varianta {units(longerDistance, "distance")} · k posouzení
+                  </small>}
+                  {variant?.issue && claim.actual !== null && <small className="calculation-input-missing">{variant.issue}</small>}
+                  {higherLevel && <small className="calculation-input-missing">
+                    Vyšší stupeň {units(possibleLevel, "distance")} · k posouzení
+                  </small>}
+                  {declared && <small className="calculation-input-missing">
+                    Deklarovaná trať {units(declared.score?.officialM, "distance")}{declared.issue && " · k posouzení"}
+                  </small>}</td>
+                <td className="numeric">{units(longerDuration ? longerDuration.value - claim.threshold : claim.difference, claim.unit)}</td>
                 <td className="numeric">{units(score ? score.zoneDeductionM + score.heightDeductionM : null, "distance")}</td>
               </tr>
               <tr className="performance-expanded" id={detailsId} hidden={!open}>
@@ -156,6 +191,8 @@ export function PerformancePanel({ results, preview, previewPending, missingRele
                           className={missingInputs.includes(reason) ? "calculation-input-missing" : undefined}>{reason}</p>)}
                         {variant && <p>{variantLabel(variant)} · před srážkami {units(variant.courseM, "distance")}</p>}
                         {score && <p>Ztráta výšky {fmt(score.lossM, "m")} · mez {fmt(score.limitM, "m")}</p>}
+                        {variant?.issue && variant.possibleM !== undefined &&
+                          <p>Horní hranice výpočtu {units(variant.possibleM, "distance")}.</p>}
                         {variant?.distanceFromRollM != null && <p>Vzdálenost od začátku rozjezdu {units(variant.distanceFromRollM, "distance")}</p>}
                       </section>
                       {(variant || claim.points.length > 0 || canNominate) && <section className="performance-section">

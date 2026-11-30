@@ -3,7 +3,7 @@ import { searchDiamondCourse } from "./diamond-course.js";
 import { eventIndex, recommendedRelease, type EventKind } from "./evaluation-events.js";
 import { evaluationCoreVersion, type EvaluationSnapshot } from "./evaluation.js";
 import { firstSectionEnd, flightStatistics, positionGapTimes } from "./flight-analysis.js";
-import { isPositionFix, isTimedFix, recordedEvidence } from "./flight-evidence.js";
+import { delayedFixEvidence, isPositionFix, isTimedFix, recordedEvidence } from "./flight-evidence.js";
 import type { ImportedIgc } from "./igc.js";
 import { implementedRuleSet } from "./m3-rules.js";
 import { evaluatePerformances } from "./performances.js";
@@ -69,13 +69,14 @@ export function calculatePerformancePreview(flight: ImportedIgc, result: Evaluat
   const positions = flight.fixes.filter(isPositionFix);
   const endOfSection = actualEnd ?? endProposal;
   const sectionBound = firstSectionEnd(endOfSection, actualLanding ?? landingProposal, release);
-  const stats = flightStatistics(flight, heights, release, sectionBound, selections.distanceOrigin);
+  const delayed = delayedFixEvidence(flight.fixes);
+  const stats = flightStatistics(flight, heights, release, sectionBound, selections.distanceOrigin, delayed.elapsedByIndex);
   const course = searchDiamondCourse(flight, positions, heights, selections.course, release, sectionBound,
-    positionGapTimes(stats.continuity.position));
+    positionGapTimes(stats.continuity.position, positions, delayed.interveningTimes), delayed);
   const results = evaluatePerformances(flight, positions, release, endOfSection,
     heights, { rollStartFixIndex: null, gnssPositionRecorder: false, ...selections.performances,
       ...(rollProposal && { rollStartFixIndex: rollProposal.index }),
       ...(landingProposal && { landingFixIndex: landingProposal.index }),
-    }, result.heightCorrectionMode === "pressure_calibrated" ? calibration : null, result.evaluationAsOf);
+    }, result.heightCorrectionMode === "pressure_calibrated" ? calibration : null, result.evaluationAsOf, delayed);
   return { assumptions, results, statistics: { gain: stats.gain, farthest: stats.farthest }, course };
 }

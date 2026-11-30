@@ -66,6 +66,8 @@ Do `Deklarace!S24:S26` a `S30` nezapisovat jen proto, že jsou hodnoty v těchto
 
 Čas ve sloupci C určuje klíč `BHHMMSS`. Šablona neumí sama dohledat interpolovaný bod mezi dvěma fixy. Zapisovat desetinné sekundy a spoléhat na `HOUR/MINUTE/SECOND` by bylo chybné.
 
+Krajní fixy doloženého průletu mohou v IGC oddělovat záznamy se stejným časem jako některý z krajních fixů. Export ověří jejich časovou návaznost a použije interpolovanou výšku z vybraných krajních fixů. Reprezentativní fix musí mít jednoznačný klíč pro vyhledávání v šabloně.
+
 Aplikace musí odděleně uložit:
 
 1. dvojici fixů před průletem a po něm,
@@ -120,6 +122,22 @@ Toto úzké rozšíření mapování stále zapisuje pouze do zelených povolen�
 - Uchovat listy, styly, sloučení, tiskové oblasti, záhlaví, grafy, obrázky, názvy a vzorce mimo výslovné výjimky. Při výběru zapisovací knihovny ověřit zachování těchto vlastností na konkrétní šabloně.
 - Hodnoty zapisovat jako příslušné typy; textové záznamy IGC musí zůstat doslovným textem, nikoli vzorcem nebo automaticky převedeným číslem.
 - Doba vleku kluzáku nevyplňuje dobu letu vlečného letounu. Vzor obsahuje 3 min 19 s vleku, ale ručně zadaných 6 minut pro vlečné letadlo.
+
+## Odložená vada k přepracování exportu
+
+Export v4-3 může odmítnout průlet páskou, pokud dva fixy z téže sekundy obsahují odlišné tlakové výšky. Přehled výkonů přitom může mít průlet doložený v obou interpretacích a vybranou konzervativní výšku. Výpočet pro v4-3 v tomto případě nastaví `height_time_ambiguity` a XLSX se nevytvoří. Tento případ patří do úplného přepracování exportu. [Kontrola výšek v hodnocení](../src/evaluation.ts)
+
+Reprodukce z nezávislé revize používá trať se dvěma otočnými body `(0°, 0°) → (0°, 2°) → (2°, 2°) → (2°, 0°)`. Tabulka uvádí tři B-záznamy v okolí cíle.
+
+| Čas UTC | Zeměpisná šířka | Zeměpisná délka | Tlaková výška |
+| --- | ---: | ---: | ---: |
+| 08:00:35 | 2° | +0,004° | 435 m |
+| 08:00:35 | 2° | +0,002° | 445 m |
+| 08:00:40 | 2° | −0,002° | 430 m |
+
+Obě interpretace dávají stejnou vzdálenost **666 292,68 m** a konzervativní výška cílového průletu je **431,67 m**. Reprezentativní fix v **08:00:40 UTC** má jednoznačný klíč.
+
+Při přepracování ověřit skutečný výstup XLSX v obou pořadích záznamů z 08:00:35. Výstup má použít stejnou vybranou variantu, vzdálenost a interpolovanou výšku jako hodnocení. Vazba na oba původní krajní fixy musí zůstat dohledatelná.
 
 ## Ověření hotového exportu
 
