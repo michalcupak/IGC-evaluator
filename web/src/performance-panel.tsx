@@ -2,9 +2,10 @@ import { useId, useState } from "react";
 import type { EvaluationSnapshot } from "../../src/evaluation.js";
 import { continuityWarning, continuityWarningSeconds } from "../../src/flight-analysis.js";
 import { isDeclaredLineVariant, type DistanceVariant, type PerformancePoint } from "../../src/performance-distance.js";
-import { declarationBadge, defaultPerformanceVariant, performancePresentation } from "../../src/performance-presentation.js";
+import { declarationBadge, defaultPerformanceVariant, performancePresentation, performanceRouteLabels } from "../../src/performance-presentation.js";
 import type { PerformancePreview } from "../../src/performance-preview.js";
 import { performanceOutcomeNotes, type PerformanceSelections } from "../../src/performances.js";
+import { suggestedReportChoice, type ReportSelection } from "../../src/report-model.js";
 import { eventNames, evidenceTime } from "./flight-events.js";
 import { PanelProgress } from "./progress.js";
 import { fmt } from "./ui.js";
@@ -75,13 +76,7 @@ function isDeclaredProofPoint(variant: DistanceVariant | null, declaration: Decl
 }
 
 function routeLabel(route: Route, declaration: Declaration) {
-  function named(label: string, name: string | undefined) {
-    return name ? label + " · " + name : label;
-  }
-  const points = declaration?.route;
-  return [route.startKind === "release" ? "Vypnutí" : named("Startovní páska", points?.[0]?.name),
-    ...route.turnpointOrder.map((index) => named("OB " + index, points?.[index]?.name)),
-    route.finishKind === "fix" ? "Cílový fix" : named("Cílová páska", points?.at(-1)?.name)].join(" → ");
+  return performanceRouteLabels(route, declaration).join(" → ");
 }
 
 function endpointLabel({ evidence }: PerformancePoint) {
@@ -145,7 +140,8 @@ function VariantTable({ claim, declaration, activeId, onSelect }: {
   </table></div>;
 }
 
-export function PerformancePanel({ results, declaration, preview, previewPending, missingRelease, choices, busy, focusedFixIndex, onChange, onPoint, onVariant }: {
+export function PerformancePanel({ results, declaration, preview, previewPending, missingRelease, choices, busy, focusedFixIndex,
+  onChange, onPoint, onVariant, reportSelections, onReportSelection, onOpenReport }: {
   results: Results | undefined;
   declaration: EvaluationSnapshot["originalDeclaration"];
   preview: PerformancePreview | null;
@@ -157,6 +153,9 @@ export function PerformancePanel({ results, declaration, preview, previewPending
   onChange: (choices: PerformanceSelections) => void;
   onPoint: (point: PerformancePoint, variant: DistanceVariant | null) => void;
   onVariant: (variant: DistanceVariant) => void;
+  reportSelections: readonly ReportSelection[];
+  onReportSelection: (id: Claim["id"], choice: string | null) => void;
+  onOpenReport: () => void;
 }) {
   const panelId = useId();
   const [expandedClaims, setExpandedClaims] = useState<Set<string>>(() => new Set());
@@ -280,6 +279,21 @@ export function PerformancePanel({ results, declaration, preview, previewPending
               <tr className="performance-expanded" id={detailsId} hidden={!open}>
                 <td colSpan={6}>
                   {open && <div className="performance-details">
+                    <div className="actions">
+                      {[claim, ...(sharedDuration ? [sharedDuration] : [])].map((item) => {
+                        const included = reportSelections.some(({ claimId }) => claimId === item.id);
+                        const saved = results.claims.find(({ id }) => id === item.id);
+                        const choice = saved && (item === claim && manual && !preview ? "v:" + manual.id : suggestedReportChoice(saved, declaration));
+                        return <label key={item.id} className="report-include">
+                          <input type="checkbox" checked={included} disabled={busy || choice === undefined}
+                            onChange={(event) => { if (choice) onReportSelection(item.id, event.currentTarget.checked ? choice : null); }} />
+                          {sharedDuration ? "Zahrnout do hlášení · " + item.name : "Zahrnout do hlášení"}
+                        </label>;
+                      })}
+                      {preview && <small>Hlášení použije výsledek z potvrzených nebo ručně zvolených bodů.</small>}
+                      {reportSelections.some(({ claimId }) => claimId === claim.id || claimId === sharedDuration?.id) &&
+                        <button className="button small" type="button" onClick={onOpenReport}>Otevřít hlášení</button>}
+                    </div>
                     <div className="performance-summary-grid">
                       <section className="performance-section">
                         <h3>{preview ? "Předběžný výpočet" : "Výpočet"}</h3>

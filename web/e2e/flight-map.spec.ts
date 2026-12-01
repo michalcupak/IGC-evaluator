@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import { eventRow, expect, openEventProposals, test } from "./fixtures.js";
+import { eventRow, expect, flightNavigation, openEventProposals, test } from "./fixtures.js";
 
 test("barogram přibližuje čas, posouvá výřez a umožňuje přenést návrh rozjezdu do hodnocení", async ({ page }) => {
   await page.goto("/");
@@ -163,8 +163,8 @@ test("barogram přibližuje čas, posouvá výřez a umožňuje přenést návrh
   expect((await footer.boundingBox())!.width).toBe(viewportWidth);
   const app = JSON.parse(await readFile("package.json", "utf8"));
   await expect(footer).toContainText("Michal Cupák · Sportovní komise AEČR");
-  await expect(footer).toContainText("Verze " + app.version);
-  await expect(footer.locator("time")).toHaveAttribute("datetime", app.appUpdatedAt);
+  await expect(footer.getByRole("button", { name: "Verze v" + app.version, exact: true })).toBeVisible();
+  await expect(footer.getByText(/^Aktualizováno/).locator("time")).toHaveAttribute("datetime", app.appUpdatedAt);
   const expandedWidth = (await events.boundingBox())!.width;
   expect((await events.boundingBox())!.x).toBeCloseTo((await charts.boundingBox())!.x + (await charts.boundingBox())!.width, 0);
   expect((await page.locator("main").boundingBox())!.width).toBeGreaterThan(1500);
@@ -366,11 +366,18 @@ test("mapa s barogramem podporuje dlaždice, ovládání a celou obrazovku", asy
   await expect(page.getByText(/Uložená revize/)).toBeVisible();
   await expect(panel.getByRole("checkbox", { name: "Mapový podklad" })).not.toBeChecked();
   await expect(panel.getByRole("checkbox", { name: "Terén", exact: true })).not.toBeChecked();
+  await flightNavigation(page, "Výstupy").click();
+  await page.getByText("Trať pro Excel", { exact: true }).click();
   const order = page.getByLabel("Pořadí otočných bodů");
   await order.selectOption("2,1");
+  await flightNavigation(page, "Hodnocení letu").click();
   await expect(panel.getByText("Hodnocená trať", { exact: true })).toBeVisible();
   await expect(panel.getByText("Deklarace", { exact: true })).toBeVisible();
+  await flightNavigation(page, "Výstupy").click();
+  await expect(order).toBeVisible();
+  await expect(order).toHaveValue("2,1");
   await order.selectOption("1,2");
+  await flightNavigation(page, "Hodnocení letu").click();
   await expect(panel.getByText("Hodnocená trať", { exact: true })).toHaveCount(0);
   await expect(panel.getByText("Deklarace", { exact: true })).toBeVisible();
 });

@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { blockMapServices, eventRow, expect, openEventProposals, test } from "./fixtures.js";
+import { blockMapServices, eventRow, expect, flightNavigation, openEventProposals, test } from "./fixtures.js";
 import { readFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { newDraft, emptyCell, sealCalibrationRecord } from "../../dist/calibration-record.js";
@@ -50,7 +50,15 @@ test("referenční let lze projít a uloženou revizi zobrazit bez přepočtu", 
   await expect(identification).toContainText("Vit Prokop");
   await expect(identification.locator("strong").filter({ hasText: "OK-7320" })).toBeVisible();
   await expect(identification).toContainText("· PD · VentusC/17m");
-  await expect(page.locator(".inspection-grid")).toContainText("510,081 km");
+  await expect(page.getByRole("heading", { name: "Hodnocená trať", exact: true })).toHaveCount(0);
+  await flightNavigation(page, "Výstupy").click();
+  const excel = page.getByRole("region", { name: "Export do Excelu" });
+  await excel.getByText("Trať pro Excel", { exact: true }).click();
+  await expect(excel).toContainText("510,081 km");
+  await excel.getByText(/^Startovní páska · \d+ průletů$/).click();
+  await excel.getByRole("button", { name: /^09:04:14/ }).click();
+  await expect(flightNavigation(page, "Hodnocení letu")).toHaveAttribute("aria-current", "page");
+  await expect(page.locator(".profile-readout")).toContainText("09:04:14.340 UTC");
   await page.locator(".event-table").getByRole("button", { name: /^Cílová páska/ }).click();
   await expect(page.locator(".profile-readout")).toContainText("15:15:05.435 UTC");
   await page.locator(".event-table").getByRole("button", { name: /^Startovní páska/ }).click();

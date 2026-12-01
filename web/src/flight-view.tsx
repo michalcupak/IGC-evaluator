@@ -1,4 +1,4 @@
-import { useMemo, useState, type KeyboardEvent } from "react";
+import { useImperativeHandle, useMemo, useState, type KeyboardEvent, type Ref } from "react";
 import type { ConfirmedCalibration } from "../../src/calibration.js";
 import { eventIndex, eventKinds, recommendedRelease, type EventKind } from "../../src/evaluation-events.js";
 import type { EvaluationSelections, EvaluationSnapshot } from "../../src/evaluation.js";
@@ -10,8 +10,9 @@ import type { DistanceVariant } from "../../src/performance-distance.js";
 import { freeDistance } from "../../src/performance-presentation.js";
 import type { PerformancePreview } from "../../src/performance-preview.js";
 import { pressureHeights } from "../../src/pressure.js";
+import type { ReportClaim, ReportSelection } from "../../src/report-model.js";
 import { eventNames, evidenceTime, FlightEvents, type EventCandidate, type FixEvidence, type FlightEvent } from "./flight-events.js";
-import { eligibilityLabels, flightEventPoints } from "./flight-event-points.js";
+import { flightEventPoints } from "./flight-event-points.js";
 import { FlightMap } from "./flight-map.js";
 import { FlightProfile, FlightTimeline, fixFocus, type Focus, type ProfileEvent, type WindowRange } from "./flight-plots.js";
 import { clamp } from "./map-tiles.js";
@@ -19,17 +20,8 @@ import { MarkEvent, type EventAction } from "./mark-event.js";
 import { PerformancePanel } from "./performance-panel.js";
 import type { FlightData } from "./flight-worker.js";
 import { useOnline, useTerrain } from "./terrain.js";
-import { fmt, FullscreenButton, km, useFullscreenPanel } from "./ui.js";
+import { fmt, FullscreenButton, useFullscreenPanel } from "./ui.js";
 
-const calculationStatuses: Record<EvaluationSnapshot["claims"][number]["calculationStatus"], string> = {
-  altitude_scope_unsupported: "Výška mimo rozsah profilu",
-  height_time_ambiguity: "Rozporné výšky ve stejném čase",
-  unavailable: "Výpočet čeká na údaje",
-  time_ambiguity: "Čas záznamu vyžaduje kontrolu",
-  raw_analysis_only: "Analýza z původních výšek",
-  local_rules_only: "Podmíněný výsledek podle lokální sady",
-  conditional: "Podmíněný výsledek",
-};
 const nearbySeconds = 15 * 60;
 
 function displayedRules({ id, edition, effectiveFrom, documentDate }: EvaluationSnapshot["rules"]["documents"][number]) {
@@ -58,11 +50,18 @@ export interface MapLayers {
   readonly waypointLabels: boolean;
 }
 
-export function FlightView({ flight, result, preview, previewPending, calibration, archived, busy, mapLayers, onMapLayers, onChange, onEvent }:
+export interface FlightViewHandle {
+  inspectCrossing: (evidence: FixEvidence) => void;
+}
+
+export function FlightView({ flight, result, preview, previewPending, calibration, archived, busy, mapLayers, onMapLayers, onChange, onEvent,
+  reportSelections, onReportSelection, onOpenReport, ref }:
   { flight: FlightData; result: EvaluationSnapshot; preview: PerformancePreview | null; previewPending: boolean; calibration: ConfirmedCalibration | null;
     archived: boolean; busy: boolean; mapLayers: MapLayers; onMapLayers: (layers: MapLayers) => void;
     onChange: (selections: EvaluationSelections) => void;
-    onEvent: (kind: EventKind, index: number | null, status: "confirmed" | "manual_override") => Promise<boolean> }) {
+    onEvent: (kind: EventKind, index: number | null, status: "confirmed" | "manual_override") => Promise<boolean>;
+    reportSelections: readonly ReportSelection[]; onReportSelection: (id: ReportClaim["id"], choice: string | null) => void;
+    onOpenReport: () => void; ref: Ref<FlightViewHandle> }) {
   const [current, setCurrent] = useState<Focus | null>(null);
   const [range, setRange] = useState<WindowRange | null>(null);
   const [mapTarget, setMapTarget] = useState<Coordinates | null>(null);
@@ -81,7 +80,6 @@ export function FlightView({ flight, result, preview, previewPending, calibratio
   const focus = useMemo(() => current ?? (initialFix ? fixFocus(initialFix) : null), [current, initialFix]);
   const fix = focus ? flight.fixes[focus.fixIndex] : null;
   const claim = result.claims[0];
-  const course = claim?.course;
   const { selections } = result;
   const activeVariant = performanceMap?.revision === result.revision ? performanceMap.variant : undefined;
 
@@ -139,6 +137,13 @@ export function FlightView({ flight, result, preview, previewPending, calibratio
     });
     showNearby(next.elapsedSeconds, coordinates ?? mapLocation ?? null);
   }
+
+  useImperativeHandle(ref, () => ({
+    inspectCrossing(next) {
+      setPerformanceMap(null);
+      selectEvidence(next);
+    },
+  }));
 
   const releaseCandidates: EventCandidate[] = [
     ...result.release.proposals.logger.flatMap(({ evidence }) => evidence ? [{ evidence, note: "Začátek bezmotorového letu z loggeru",
@@ -335,7 +340,8 @@ export function FlightView({ flight, result, preview, previewPending, calibratio
 
     <PerformancePanel results={result.performances} declaration={result.originalDeclaration} preview={preview} previewPending={previewPending}
       missingRelease={!selectedEvents.release && !releaseSuggestion}
-      choices={selections.performances} busy={busy}
+      choices={selections.performances} busy={busy} reportSelections={reportSelections} onReportSelection={onReportSelection}
+      onOpenReport={onOpenReport}
       focusedFixIndex={canUseFix ? fix!.index : null}
       onChange={(performances) => onChange({ ...selections, performances })}
       onPoint={(point, variant) => {
@@ -351,66 +357,27 @@ export function FlightView({ flight, result, preview, previewPending, calibratio
         document.getElementById("flight-map")?.scrollIntoView();
       }} />
 
-    <div className="inspection-grid">
-      <section className="panel">
-        <header className="panel-head"><h2>Hodnocená trať</h2><small>Diamond Distance</small></header>
-        <div className="panel-body form-grid">
-          <label>Pořadí otočných bodů
-            <select disabled={busy} value={selections.course.turnpointOrder.join(",")}
-              onChange={(event) => onChange({ ...selections, course: { startId: null, finishId: null,
-                turnpointOrder: event.target.value === "2,1" ? [2, 1] : [1, 2] } })}>
-              <option value="1,2">OB 1 → OB 2</option><option value="2,1">OB 2 → OB 1</option>
-            </select>
-          </label>
-          <label>Počátek měření vzdálenosti
-            <select disabled={busy} value={selections.distanceOrigin?.kind ?? ""}
-              onChange={(event) => {
-                const kind = event.target.value;
-                if (kind !== "fix") onChange({ ...selections,
-                  distanceOrigin: kind === "release" || kind === "declared_start" ? { kind } : null });
-              }}>
-              <option value="">Bez měření</option><option value="release">Vypnutí</option>
-              <option value="declared_start">Deklarovaný start</option>
-              {selections.distanceOrigin?.kind === "fix" && <option value="fix">Fix #{selections.distanceOrigin.fixIndex}</option>}
-            </select>
-          </label>
-          <div className="form-note">Trať 3TP <strong>{course?.courseM != null ? km.format(course.courseM / 1000) + " km" : "—"}</strong>
-            {claim?.calculation && <small> · Srážka za zóny {fmt(claim.calculation.zoneDeductionM / 1000, "km")}
-              {" · výšková " + fmt(claim.calculation.heightLossDeductionM / 1000, "km")}</small>}</div>
-          <div className="form-note">Započtená vzdálenost <strong>{claim?.calculation?.correctedDistanceM != null
-            ? km.format(claim.calculation.correctedDistanceM / 1000) + " km" : "—"}</strong>
-            <small>{" · " + (claim ? calculationStatuses[claim.calculationStatus] : "Profil nedostupný")}</small></div>
-          <div className="form-note">Největší vzdálenost <strong>{fmt(result.statistics.farthest?.distanceM == null
-            ? null : result.statistics.farthest.distanceM / 1000, "km")}</strong></div>
-          {course && "startCandidates" in course && (["start", "finish"] as const).map((kind) => {
-            const candidates = ((kind === "start" ? course.startCandidates : course.finishCandidates) ?? [])
-              .filter(({ eligibility }) => eligibility !== "equivalent_crossing");
-            const field = kind === "start" ? "startId" : "finishId";
-            const label = kind === "start" ? "Startovní páska" : "Cílová páska";
-            const choose = (id: string | null) => onChange({ ...selections, course: { ...selections.course, [field]: id } });
-            return <div className="crossings" key={kind}>
-              <details><summary>{label} · {candidates.length} průletů</summary>
-                <button className="button small" disabled={busy || selections.course[field] === null} onClick={() => choose(null)}>Automatická volba</button>
-                {candidates.map((candidate) => <div className="candidate" key={candidate.id}>
-                  <button className="table-button" onClick={() => {
-                    setPerformanceMap(null);
-                    selectEvidence(candidate.evidence);
-                    panel.ref.current?.scrollIntoView({ block: "start" });
-                  }}>
-                    <strong className="numeric">{evidenceTime(candidate.evidence)}</strong> {eligibilityLabels[candidate.eligibility]}</button>
-                  <button className="button small" disabled={busy || candidate.eligibility !== "eligible" ||
-                    selections.course[field] === candidate.id} onClick={() => choose(candidate.id)}>Použít</button>
-                </div>)}
-              </details>
-            </div>;
-          })}
-        </div>
-      </section>
-    </div>
-
-    <section className="panel detail-panel">
+    <section className="panel detail-panel flight-evidence-panel">
       <header className="panel-head"><h2>Zdroj a důkazy</h2><small>Revize {result.revision}</small></header>
       <div className="panel-body">
+        <details><summary>Největší vzdálenost od zvoleného bodu</summary>
+          <div className="form-grid distance-statistics">
+            <label>Počátek měření vzdálenosti
+              <select disabled={busy} value={selections.distanceOrigin?.kind ?? ""}
+                onChange={(event) => {
+                  const kind = event.target.value;
+                  if (kind !== "fix") onChange({ ...selections,
+                    distanceOrigin: kind === "release" || kind === "declared_start" ? { kind } : null });
+                }}>
+                <option value="">Bez měření</option><option value="release">Vypnutí</option>
+                <option value="declared_start">Deklarovaný start</option>
+                {selections.distanceOrigin?.kind === "fix" && <option value="fix">Fix #{selections.distanceOrigin.fixIndex}</option>}
+              </select>
+            </label>
+            <div className="form-note">Největší vzdálenost <strong>{fmt(result.statistics.farthest?.distanceM == null
+              ? null : result.statistics.farthest.distanceM / 1000, "km")}</strong></div>
+          </div>
+        </details>
         <details><summary>Původní deklarace IGC</summary>
           <p>{flight.originalDeclaration ? flight.originalDeclaration.route.map(({ name }) => name).join(" → ") : "Deklarace chybí."}</p></details>
         <details><summary>Hlavička a diagnostika IGC · {flight.diagnostics.length} záznamů</summary>

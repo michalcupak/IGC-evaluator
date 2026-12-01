@@ -17,7 +17,7 @@ Otevřete v prohlížeči místní adresu z terminálu. Aplikace zpracovává le
 
 ### Načtení IGC
 
-V části **Hodnocení letu** klikněte na **Vybrat IGC** nebo přetáhněte soubor do okna. Zkontrolujte datum a identitu loggeru. Horní karty ukazují pilota a kluzák z hlavičky IGC. Započtená vzdálenost a srážky jsou v části **Hodnocená trať**. Předletovou deklaraci a diagnostiku najdete v části **Zdroj a důkazy**. Časy v aplikaci jsou v UTC.
+V části **Hodnocení letu** klikněte na **Vybrat IGC** nebo přetáhněte soubor do okna. Zkontrolujte datum a identitu loggeru. Horní karty ukazují pilota a kluzák z hlavičky IGC. Výsledky a srážky najdete v **Přehledu výkonů**. Předletovou deklaraci, diagnostiku a největší vzdálenost od zvoleného bodu najdete v části **Zdroj a důkazy**. Časy v aplikaci jsou v UTC.
 
 ### Mapa a barogram
 
@@ -76,9 +76,9 @@ U potvrzené revize otevře **Zobrazit křivku** graf korekce podle indikované 
 
 ## Export do Excelu
 
-Excel používá **Diamant na vzdálenost / 3TP se dvěma otočnými body a dvěma páskami** z panelu **Hodnocená trať**. Přehled všech nároků je součástí JSON hodnocení.
+Na kartě **Výstupy** otevřete **Export do Excelu**. Excel používá variantu **Diamant na vzdálenost / 3TP se dvěma otočnými body a dvěma páskami**. Přehled všech nároků je součástí JSON hodnocení.
 
-1. V panelu **Hodnocená trať** zkontrolujte pořadí otočných bodů, startovní a cílový průlet.
+1. Rozbalte **Trať pro Excel** a zkontrolujte pořadí otočných bodů, startovní a cílový průlet. Kliknutím na čas průletu ho otevřete na mapě a barogramu.
 2. Potvrďte začátek rozjezdu a přistání v kartě **Události** nebo je zvolte u vybraného fixu. Pokud indexy zadáte v panelu **Export do Excelu**, potvrďte je tlačítkem **Použít indexy**. Pole **Vzlet** přebírá začátek rozjezdu.
 3. V části **Údaje pro formulář** vyplňte dostupné údaje a zvolte **Stáhnout XLSX**. Aplikace vytvoří kopii přibalené šablony v4-3 v aktuálním výškovém režimu.
 4. Po stažení sešitu použijte **Uložit hodnocení**, aby JSON obsahoval i záznam exportu. Postup kontroly přepočtu a tisku je v [návodu k exportu](M5.md#kontrola-v-microsoft-excelu).
@@ -86,6 +86,18 @@ Excel používá **Diamant na vzdálenost / 3TP se dvěma otočnými body a dvě
 Při zamítnutí exportu zkontrolujte vstupy a omezení šablony podle hlášení. Výpočet i uložení hodnocení zůstávají dostupné.
 
 Pokud starší hodnocení obsahuje jen samostatný fix pro **Vzlet**, najdete jeho index v poznámce k exportu. Před vytvořením nového sešitu zvolte začátek rozjezdu.
+
+## PDF hlášení pro rozhodčího
+
+1. V **Přehledu výkonů** rozbalte podmínku a zaškrtněte **Zahrnout do hlášení**. Z jednoho letu můžete vybrat více podmínek. Hlášení pracuje s výsledky založenými na potvrzených nebo ručně zvolených bodech.
+2. Tlačítkem **Otevřít hlášení** přejdete na kartu **Výstupy**. V části **Hlášení výkonu** zkontrolujte důkaz každé podmínky. Můžete vybrat jinou trať nebo dostupný důkazní úsek. Pokud přepočet důkaz změnil, vyberte jej znovu a zkontrolujte jeho doklady.
+3. Rozbalte **Údaje pro hlášení**. Formulář přebírá dostupné údaje z hlavičky IGC, ze zvolených událostí a z údajů pro Excel. Čas a souřadnice vzletu se předvyplní podle začátku rozjezdu, údaje o přistání podle jeho zvoleného fixu. Formulář přebírá původní tlakovou výšku nebo při zapnuté kalibraci kalibrovanou tlakovou výšku. Při chybějící hodnotě zůstane pole volné k ručnímu vyplnění. Doba vleku vychází z rozdílu mezi časem vzletu a zvoleným vypnutím. Zkontrolujte skutečný čas vzletu a způsob vzletu. Pole lze upravit a tlačítkem **Doplnit z IGC, událostí a Excelu** obnovit předvyplnění vyprázdněných polí.
+4. U každé podmínky můžete zapsat přezkoumané kontroly, osobu, datum a odkaz na doklad. V **Souborech k předání** přidejte přílohy do seznamu. Aplikace spočítá jejich otisky a vypíše je v PDF. Samotné soubory předejte rozhodčímu vedle PDF společně s původním IGC.
+5. Zvolte **Připravit náhled PDF** a potom **Stáhnout PDF**. Soubor obsahuje formulář k ručnímu podpisu a důkazní strany jednotlivých podmínek. Chybějící údaje a otevřené kontroly jsou uvedené u příslušných částí. Po stažení uložte JSON hodnocení, aby obsahoval rozpracované hlášení a záznam o vytvořeném PDF.
+
+U vzdáleností uvádí nabídka důkazů typ trati, zkratky traťových bodů v pořadí varianty a délku trati. Varianta odpovídající deklaraci začíná označením **Deklarace**. Sportovní odlet, otočné body a cíl jsou také na důkazních stranách. Na první straně PDF je u předvyplněných výšek uveden tlakový zdroj. Známou nadmořskou výšku letiště nebo místa můžete zadat ručně. Přesné časy interpolovaných průletů mají vazbu na oba krajní fixy.
+
+Při vytvoření nového PDF z otevřeného JSON se podklady ověří přepočtem z původního IGC. U kalibrovaného výsledku obnovte použitou revizi kalibrace. U archivu z jiné verze jádra nejprve vytvořte novou revizi hodnocení.
 
 ## Uložení a obnovení práce
 

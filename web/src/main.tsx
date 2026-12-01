@@ -9,14 +9,22 @@ import type { ExcelExportRecord } from "../../src/excel-evaluation.js";
 import { readExcelInputs, type ExcelInputs } from "../../src/excel-fields.js";
 import { isPositionFix } from "../../src/flight-evidence.js";
 import type { PerformancePreview } from "../../src/performance-preview.js";
+import { pressureHeights } from "../../src/pressure.js";
+import { emptyReport, readReportDraft, reportProof, type ReportAttachment, type ReportClaim, type ReportDraft,
+  type ReportExport } from "../../src/report-model.js";
+import { prefillReport } from "../../src/report-prefill.js";
+import { sha256Hex } from "../../src/sha256.js";
 import { CalibrationPanel, calibrationLabel } from "./calibration-panel.js";
 import { readCalibrations } from "./calibration-storage.js";
 import { ExcelPanel } from "./excel-panel.js";
 import { download, downloadJson, errorMessage } from "./files.js";
 import { FlightEngine } from "./flight-engine.js";
-import { FlightView, type MapLayers } from "./flight-view.js";
+import type { FixEvidence } from "./flight-events.js";
+import { FlightView, type FlightViewHandle, type MapLayers } from "./flight-view.js";
 import type { FlightData } from "./flight-worker.js";
 import { ProcessingDialog } from "./progress.js";
+import { ReleaseNotes } from "./release-notes.js";
+import { ReportPanel } from "./report-panel.js";
 import { FileButton } from "./ui.js";
 import "./styles.css";
 
@@ -24,15 +32,15 @@ type Snapshot = EvaluationSnapshot & {
   readonly availableCalibrationRef?: CalibrationRef | null;
   readonly excelInputs?: ExcelInputs;
   readonly excelExports?: readonly ExcelExportRecord[];
+  readonly reportDraft?: ReportDraft;
+  readonly reportExports?: readonly ReportExport[];
 };
 type Session = { readonly flight: FlightData; readonly name: string; readonly result: Snapshot;
   readonly preview: PerformancePreview | null | undefined; readonly archiveViewId: string | null };
 
-type View = "flight" | "calibration";
+type View = "flight" | "outputs" | "calibration";
 const keyFor = (record: CalibrationRecord) => record.calibrationSha256;
 const emptyExcelInputs = readExcelInputs(undefined);
-const appUpdatedAt = new Intl.DateTimeFormat("cs-CZ", { dateStyle: "medium", timeZone: "UTC" })
-  .format(new Date(__IGC_APP_UPDATED_AT__));
 
 function sameRevision(ref: CalibrationRef | null | undefined, record: CalibrationRecord) {
   return ref?.id === record.id && ref.revision === record.revision && ref.sourceSha256 === record.source.sha256 &&
@@ -91,8 +99,10 @@ function App() {
   const [work, setWork] = useState("");
   const [error, setError] = useState("");
   const [excelStatus, setExcelStatus] = useState<{ error: string; notice: string }>({ error: "", notice: "" });
+  const [reportPreview, setReportPreview] = useState<{ draft: ReportDraft; blob: Blob; record: ReportExport } | null>(null);
   const [dragging, setDragging] = useState(false);
   const engine = useRef<FlightEngine | null>(null);
+  const flightView = useRef<FlightViewHandle>(null);
   const working = useRef(false);
 
   async function refreshRecords() {
@@ -155,6 +165,7 @@ function App() {
         publishFlight(next, { name: file.name, flight, result, archiveViewId: null }, null);
         setAvailable(null);
         setExcelStatus({ error: "", notice: "" });
+        setReportPreview(null);
         setView("flight");
       } catch (cause) {
         next.close();
@@ -177,9 +188,11 @@ function App() {
     const source = engine.current;
     const result = await source.evaluate({ id: previous.id, previous,
       calibration, selections: nextSelections, evaluationAsOf: new Date().toISOString() });
-    publishFlight(source, { ...session, result: { ...result, excelInputs: inputs, excelExports: previous.excelExports },
+    publishFlight(source, { ...session, result: { ...result, excelInputs: inputs, excelExports: previous.excelExports,
+      reportDraft: previous.reportDraft, reportExports: previous.reportExports },
       archiveViewId: null }, calibration);
     setExcelStatus({ error: "", notice: "" });
+    setReportPreview(null);
   }
 
   function requireApplied() {
@@ -226,11 +239,19 @@ function App() {
     if (!session) return;
     await run("Otevírám uložené hodnocení…", async () => {
       const result: Snapshot = readEvaluationArchive(await file.text(), session.flight.sha256);
+      readReportDraft(result.reportDraft);
+      if (result.reportExports !== undefined && (!Array.isArray(result.reportExports) || result.reportExports.some((entry) =>
+        !entry || entry.evaluationId !== result.id || entry.igcSha256 !== result.igc.sha256 ||
+        !Number.isSafeInteger(entry.evaluationRevision) || entry.evaluationRevision < 1 ||
+        entry.evaluationRevision > result.revision || typeof entry.pdfSha256 !== "string" || !/^[0-9a-f]{64}$/.test(entry.pdfSha256)))) {
+        throw new Error("Neplatná uložená historie PDF hlášení.");
+      }
       const calibration = records.find((record) => sameRevision(result.appliedCalibrationRef, record)) ?? null;
       const archiveViewId = crypto.randomUUID();
       publishFlight(engine.current, { ...session, result, archiveViewId }, calibration);
       setAvailable(result.availableCalibrationRef ?? result.appliedCalibrationRef);
       setExcelStatus({ error: "", notice: "" });
+      setReportPreview(null);
     });
   }
 
@@ -308,12 +329,87 @@ function App() {
     });
   }
 
+  const draft = session?.result.reportDraft ?? emptyReport;
+  const reportPrefill = useMemo(() => {
+    if (!session) return null;
+    const heights = chartCalibration ? pressureHeights(session.flight.recorder,
+      { heightCorrectionMode: "pressure_calibrated", calibration: chartCalibration }) : undefined;
+    return prefillReport(session.flight, session.result, excelInputs.administration, draft.fields, heights);
+  }, [session, excelInputs.administration, draft.fields, chartCalibration]);
+  const activePdf = reportPreview && session?.result.reportDraft === reportPreview.draft &&
+    session.result.revision === reportPreview.record.evaluationRevision &&
+    JSON.stringify(reportPrefill?.fields) === JSON.stringify(reportPreview.record.draft.fields) ? reportPreview : null;
+
+  function updateReportDraft(next: ReportDraft) {
+    setSession((current) => current && { ...current, result: { ...current.result, reportDraft: next } });
+    setReportPreview(null);
+  }
+
+  function selectReportProof(claimId: ReportClaim["id"], choice: string | null) {
+    if (!session) return;
+    const existing = draft.selections.find((item) => item.claimId === claimId);
+    if (choice === null) {
+      updateReportDraft({ ...draft, selections: draft.selections.filter((item) => item !== existing) });
+      return;
+    }
+    const claim = session.result.performances?.claims.find(({ id }) => id === claimId);
+    const proof = claim && reportProof(session.result, claim, choice);
+    if (!proof || (existing?.choice === choice && existing.fingerprint === proof.fingerprint)) return;
+    const selection = { claimId, choice, fingerprint: proof.fingerprint, checks: {} };
+    updateReportDraft({ ...draft, selections: existing
+      ? draft.selections.map((item) => item === existing ? selection : item) : [...draft.selections, selection] });
+  }
+
+  function attachReportFile(file: File, role: ReportAttachment["role"]) {
+    void run("Eviduji doklad k hlášení…", async () => {
+      const sha256 = await sha256Hex(new Uint8Array(await file.arrayBuffer()));
+      if (draft.attachments.some((item) => item.role === role && item.sha256 === sha256)) return;
+      updateReportDraft({ ...draft, attachments: [...draft.attachments, { name: file.name, role, sha256 }] });
+    });
+  }
+
+  function prepareReport() {
+    const source = engine.current;
+    if (!session || !source) return;
+    void run("Připravuji PDF hlášení…", async () => {
+      const { pdf, record } = await source.report({ result: session.result, draft, administration: excelInputs.administration, flightName: session.name,
+        exportedAt: new Date().toISOString(), calibration: chartCalibration ? appliedRecord ?? null : null });
+      setReportPreview({ draft, blob: new Blob([pdf], { type: "application/pdf" }), record });
+    });
+  }
+
+  function downloadReport() {
+    if (!session || !activePdf) return;
+    const { record, blob } = activePdf;
+    const history = session.result.reportExports ?? [];
+    if (!history.some(({ pdfSha256 }) => pdfSha256 === record.pdfSha256)) {
+      setSession({ ...session, result: { ...session.result, reportExports: [...history, record] } });
+    }
+    download(session.name.replace(/\.[^.]+$/, "") + "-hlaseni-r" + record.evaluationRevision + ".pdf", blob);
+  }
+
+  function showSection(view: View, section: string) {
+    setView(view);
+    requestAnimationFrame(() => {
+      const target = document.getElementById(section);
+      target?.focus({ preventScroll: true });
+      target?.scrollIntoView();
+    });
+  }
+
+  function inspectExcelCrossing(evidence: FixEvidence) {
+    flightView.current?.inspectCrossing(evidence);
+    showSection("flight", "flight-map");
+  }
+
   return <>
     <header className="shell-header">
       <div className="shell">
         <div className="brand"><span className="brand-mark" aria-hidden="true">↗</span><span>IGC Evaluator</span></div>
         <nav aria-label="Hlavní navigace">
           <button aria-current={view === "flight" ? "page" : undefined} onClick={() => setView("flight")}>Hodnocení letu</button>
+          <button aria-current={view === "outputs" ? "page" : undefined} disabled={!session}
+            onClick={() => setView("outputs")}>Výstupy</button>
           <button aria-current={view === "calibration" ? "page" : undefined} onClick={() => setView("calibration")}>Kalibrace</button>
         </nav>
         <span className="local-status"><i /> Lokální zpracování</span>
@@ -321,7 +417,7 @@ function App() {
     </header>
     <main className={"shell" + (session && view === "flight" ? " flight-shell" : "")}>
       {error && <p className="message danger" role="alert">{error}</p>}
-      <div hidden={view !== "flight"}>
+      <div hidden={view === "calibration"}>
         {session ? <div className="flight-workspace">
           <div className="workspace-heading">
             <div>
@@ -334,23 +430,34 @@ function App() {
               <FileButton accept=".igc" disabled={!!work} onFile={([file]) => void startFlight(file!)}>Načíst jiný IGC</FileButton>
               <FileButton accept=".json" disabled={!!work} onFile={([file]) => void openArchive(file!)}>Otevřít hodnocení</FileButton>
               <button className="button primary" disabled={!!work} onClick={save}>Uložit hodnocení</button>
-              <a className="button" href="#excel-export">Export do Excelu</a>
+              {view === "outputs" && <a className="button" href="#excel-export">Přejít na Excel</a>}
             </div>
           </div>
           {session.archiveViewId !== null && <p className="message">Uložená revize {session.result.revision} z {session.result.evaluationAsOf}.
             Změnou výběru nebo výškového režimu vznikne nová revize.</p>}
-          <CalibrationControls records={records} session={session} disabled={!!work} selected={selected}
-            onSelect={changeCalibration} onToggle={toggleCalibration} showLibrary={() => setView("calibration")} />
-          <ArchiveErrorBoundary key={session.archiveViewId ?? session.result.id}>
-            <FlightView flight={session.flight} result={session.result} preview={session.preview ?? null}
-              previewPending={session.preview === undefined} calibration={chartCalibration}
-              archived={session.archiveViewId !== null} busy={!!work} mapLayers={mapLayers} onMapLayers={setMapLayers}
-              onChange={changeSelections} onEvent={changeEvent} />
-          </ArchiveErrorBoundary>
-          <ExcelPanel key={"excel-" + (session.archiveViewId ?? session.result.id)}
-            flight={session.flight} inputs={excelInputs} legacyTakeoff={legacyTakeoff} changed={updateExcelInputs} busy={!!work}
-            error={excelStatus.error || excelInputProblem || excelHistoryProblem}
-            notice={excelStatus.notice} exports={Array.isArray(savedExcelExports) ? savedExcelExports.length : 0} onExport={exportExcel} />
+          <div hidden={view !== "flight"}>
+            <CalibrationControls records={records} session={session} disabled={!!work} selected={selected}
+              onSelect={changeCalibration} onToggle={toggleCalibration} showLibrary={() => setView("calibration")} />
+            <ArchiveErrorBoundary key={session.archiveViewId ?? session.result.id}>
+              <FlightView ref={flightView} flight={session.flight} result={session.result} preview={session.preview ?? null}
+                previewPending={session.preview === undefined} calibration={chartCalibration}
+                archived={session.archiveViewId !== null} busy={!!work} mapLayers={mapLayers} onMapLayers={setMapLayers}
+                onChange={changeSelections} onEvent={changeEvent} reportSelections={draft.selections}
+                onReportSelection={selectReportProof} onOpenReport={() => showSection("outputs", "flight-report")} />
+            </ArchiveErrorBoundary>
+          </div>
+          <div hidden={view !== "outputs"}>
+            {reportPrefill && <ReportPanel key={"report-" + (session.archiveViewId ?? session.result.id)} result={session.result}
+              declaration={session.flight.originalDeclaration} draft={draft} prefill={reportPrefill}
+              busy={!!work} onDraft={updateReportDraft} onSelect={selectReportProof}
+              onAttach={attachReportFile} onPrepare={prepareReport} pdf={activePdf?.blob ?? null} onDownload={downloadReport} />}
+            <ExcelPanel key={"excel-" + session.result.id}
+              flight={session.flight} result={session.result} archiveViewId={session.archiveViewId}
+              inputs={excelInputs} legacyTakeoff={legacyTakeoff}
+              changed={updateExcelInputs} busy={!!work} error={excelStatus.error || excelInputProblem || excelHistoryProblem}
+              notice={excelStatus.notice} exports={Array.isArray(savedExcelExports) ? savedExcelExports.length : 0}
+              onCourseChange={changeSelections} onInspectCrossing={inspectExcelCrossing} onExport={exportExcel} />
+          </div>
         </div> : <div className="landing">
           <div className="landing-heading">
             <h1>Hodnocení letu</h1>
@@ -382,8 +489,7 @@ function App() {
     {work && <ProcessingDialog label={work} />}
     <footer className="app-footer">
       <div className="footer-group"><strong>IGC Evaluator</strong><span>Michal Cupák · Sportovní komise AEČR</span></div>
-      <div className="footer-group"><span>Výpočty WGS84 · časy v UTC</span><span>Verze {__IGC_APP_VERSION__}</span>
-        <span>Aktualizováno <time dateTime={__IGC_APP_UPDATED_AT__}>{appUpdatedAt}</time></span></div>
+      <div className="footer-group"><span>Výpočty WGS84 · časy v UTC</span><ReleaseNotes /></div>
     </footer>
   </>;
 }

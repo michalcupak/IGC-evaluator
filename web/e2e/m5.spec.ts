@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { eventRow, expect, openEventProposals, test } from "./fixtures.js";
+import { eventRow, expect, flightNavigation, openEventProposals, test } from "./fixtures.js";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { strFromU8, unzipSync } from "fflate";
@@ -22,6 +22,7 @@ async function download(page: Page, name: string) {
 }
 
 async function points(page: Page, source: string, takeoff: string, landing: string) {
+  await flightNavigation(page, "Výstupy").click();
   const rows = (await readFile(source, "latin1")).split(/\r?\n|\r/).filter((line) => line.startsWith("B"));
   for (const [label, time] of [["Vzlet", takeoff], ["Přistání", landing]]) {
     const index = rows.findIndex((row) => row.startsWith("B" + time));
@@ -74,10 +75,17 @@ test("M5 stáhne oba režimy z hodnocení a oddělí historii i dva různé lety
   await expect(page.getByRole("heading", { name: "559vfap1.igc", exact: true })).toBeVisible();
   await confirmRelease(page);
   await points(page, reference, "085559", "152313");
+  const report = page.getByRole("region", { name: "Hlášení výkonu", exact: true });
+  const reportData = report.getByText("Údaje pro hlášení", { exact: true });
+  const reportTakeoff = report.getByLabel("Nadmořská výška místa vzletu (m)");
+  const reportLanding = report.getByLabel("Nadmořská výška místa přistání (m)");
+  await reportData.click();
+  await expect(reportTakeoff).toHaveValue("208");
+  await expect(reportLanding).toHaveValue("215");
   await page.getByText("Údaje pro formulář", { exact: true }).click();
-  await page.getByLabel("Jméno a příjmení pilota", { exact: true }).fill("Testovací pilot");
+  await page.getByRole("region", { name: "Export do Excelu" }).getByLabel("Jméno a příjmení pilota", { exact: true }).fill("Testovací pilot");
   const previewProgress = page.getByText("Dopočítávám události…", { exact: true });
-  await expect(previewProgress).toBeVisible();
+  await expect(previewProgress).toHaveCount(1);
   const raw = await download(page, "Stáhnout XLSX");
   await expect(previewProgress).toHaveCount(0);
   const rawArchive = await download(page, "Uložit hodnocení");
@@ -110,6 +118,11 @@ test("M5 stáhne oba režimy z hodnocení a oddělí historii i dva různé lety
   await page.getByLabel("Potvrzená kalibrace", { exact: true }).selectOption(custom.calibrationSha256);
   await page.getByRole("checkbox", { name: "Použít kalibrační korekci výšek" }).click();
   await expect(page.getByText("Kalibrovaná tlaková výška", { exact: true })).toBeVisible();
+  await flightNavigation(page, "Výstupy").click();
+  if (!await reportTakeoff.isVisible()) await reportData.click();
+  await expect(reportTakeoff).toHaveValue("209.677");
+  await expect(reportLanding).toHaveValue("216.734");
+  await expect(reportLanding).toHaveAccessibleDescription("Kalibrovaná tlaková výška z fixu");
   const calibrated = await download(page, "Stáhnout XLSX");
   const updated = JSON.parse(String((await download(page, "Uložit hodnocení")).bytes));
   expect(updated.excelExports).toHaveLength(2);
@@ -154,6 +167,7 @@ test("neplatný exportní fix nezneplatní archiv hodnocení", async ({ page }) 
   await page.goto("/");
   await upload(page, "Vybrat IGC", reference);
   await expect(page.getByRole("heading", { name: "559vfap1.igc", exact: true })).toBeVisible();
+  await flightNavigation(page, "Výstupy").click();
   const takeoff = page.getByLabel("Index fixu · Vzlet", { exact: true });
   await takeoff.fill("-1");
   const archive = await download(page, "Uložit hodnocení");
@@ -166,12 +180,15 @@ test("neplatný exportní fix nezneplatní archiv hodnocení", async ({ page }) 
   });
   await expect(page.getByText(/Uložená revize 1 z/)).toBeVisible();
   await expect(page.getByRole("alert")).toContainText("index fixu vzletu nebo přistání od nuly");
+  await flightNavigation(page, "Hodnocení letu").click();
   await expect(page.getByRole("heading", { name: "Barogram", exact: true })).toBeVisible();
+  await flightNavigation(page, "Výstupy").click();
   await expect(takeoff).toHaveValue("");
   await takeoff.pressSequentially("123", { delay: 90 });
   await expect(takeoff).toHaveValue("123");
   await expect(page.getByRole("button", { name: "Stáhnout XLSX" })).toBeDisabled();
   await page.getByRole("button", { name: "Použít indexy" }).click();
+  await expect(page.getByRole("dialog", { name: "Zpracování letu" })).toBeHidden({ timeout: 15_000 });
   await expect(page.getByRole("alert")).toHaveCount(0);
   const repaired = JSON.parse(String((await download(page, "Uložit hodnocení")).bytes));
   expect(repaired.excelInputs.takeoff).toBe(123);

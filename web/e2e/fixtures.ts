@@ -7,6 +7,10 @@ export async function blockMapServices(context: BrowserContext) {
     (route) => route.abort());
 }
 
+export function flightNavigation(page: Page, name: "Hodnocení letu" | "Výstupy") {
+  return page.getByRole("navigation", { name: "Hlavní navigace" }).getByRole("button", { name, exact: true });
+}
+
 export function eventRow(page: Page, name: string) {
   return page.locator(".event-group > tr:first-child").filter({
     has: page.getByRole("rowheader", { name, exact: true }),

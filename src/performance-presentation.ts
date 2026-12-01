@@ -5,6 +5,16 @@ import { distanceThresholdIssue, performanceOutcomeNotes, type evaluatePerforman
 type Claim = ReturnType<typeof evaluatePerformances>["claims"][number];
 const outcomeNotes = new Set<string>(Object.values(performanceOutcomeNotes));
 
+export function performanceRouteLabels(route: Pick<DistanceVariant, "startKind" | "finishKind" | "turnpointOrder">,
+  declaration: ImportedIgc["originalDeclaration"],
+) {
+  const points = declaration?.route;
+  const named = (label: string, name: string | undefined) => name ? label + " · " + name : label;
+  return [route.startKind === "release" ? "Vypnutí" : named("Startovní páska", points?.[0]?.name),
+    ...route.turnpointOrder.map((index) => named("OB " + index, points?.[index]?.name)),
+    route.finishKind === "fix" ? "Cílový fix" : named("Cílová páska", points?.at(-1)?.name)];
+}
+
 export function freeDistance(variants: readonly DistanceVariant[]) {
   let provenM: number | null = null;
   let reviewM: number | null = null;

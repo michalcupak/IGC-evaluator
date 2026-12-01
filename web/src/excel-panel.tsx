@@ -1,17 +1,23 @@
 import { useState } from "react";
+import type { EvaluationSelections, EvaluationSnapshot } from "../../src/evaluation.js";
 import { administrationFields, type ExcelInputs, type GroundEvent } from "../../src/excel-fields.js";
+import { ExcelCourse } from "./excel-course.js";
+import type { FixEvidence } from "./flight-events.js";
 import type { FlightData } from "./flight-worker.js";
 
 function fixIndex(value: string) {
   return value === "" ? null : Number(value);
 }
 
-export function ExcelPanel({ flight, inputs, legacyTakeoff, changed, busy, error, notice, exports, onExport }:
-  { flight: FlightData; inputs: ExcelInputs; legacyTakeoff: number | null; changed: (inputs: ExcelInputs) => void; busy: boolean;
+export function ExcelPanel({ flight, result, archiveViewId, inputs, legacyTakeoff, changed, busy, error, notice, exports,
+  onCourseChange, onInspectCrossing, onExport }:
+  { flight: FlightData; result: EvaluationSnapshot; archiveViewId: string | null; inputs: ExcelInputs; legacyTakeoff: number | null;
+    changed: (inputs: ExcelInputs) => void; busy: boolean; onCourseChange: (selections: EvaluationSelections) => void;
+    onInspectCrossing: (evidence: FixEvidence) => void;
     error: string; notice: string; exports: number; onExport: () => void }) {
   const groundEvents: readonly [GroundEvent, string][] = [["takeoff", "Vzlet"], ["landing", "Přistání"]];
   const confirmed = { takeoff: String(inputs.takeoff ?? ""), landing: String(inputs.landing ?? "") };
-  const selection = confirmed.takeoff + "/" + confirmed.landing;
+  const selection = (archiveViewId ?? "") + ":" + confirmed.takeoff + "/" + confirmed.landing;
   const [edit, setEdit] = useState<{ selection: string; values: Record<GroundEvent, string> } | null>(null);
   if (edit && edit.selection !== selection) setEdit(null);
   const values = edit?.selection === selection ? edit.values : confirmed;
@@ -21,8 +27,9 @@ export function ExcelPanel({ flight, inputs, legacyTakeoff, changed, busy, error
       <h2 id="excel-title">Export do Excelu</h2><small>Šablona v4-3</small>
     </header>
     <div className="panel-body">
-      <p>Šablona používá variantu Diamantu na vzdálenost se dvěma OB z panelu Hodnocená trať.
+      <p>Šablona používá variantu Diamantu na vzdálenost se dvěma OB a dvěma páskami.
         Pole Vzlet přebírá začátek rozjezdu. Rozjezd a přistání můžete vybrat v Událostech nebo zadat jejich indexy.</p>
+      <ExcelCourse result={result} busy={busy} onChange={onCourseChange} onInspect={onInspectCrossing} />
       {legacyTakeoff !== null && <p className="form-note">Ve starším hodnocení byl pro Vzlet zvolen fix #{legacyTakeoff}.
         Pro nový export potvrďte nebo vyberte začátek rozjezdu.</p>}
       <form onSubmit={(event) => {

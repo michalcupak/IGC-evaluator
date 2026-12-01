@@ -1,4 +1,4 @@
-import { eventRow, expect, openEventProposals, openMarkEvent, test } from "./fixtures.js";
+import { eventRow, expect, flightNavigation, openEventProposals, openMarkEvent, test } from "./fixtures.js";
 import { readFile } from "node:fs/promises";
 
 test("hlavní výpočet má překryv a dobíhající náhled vlastní stav karet", async ({ page }) => {
@@ -102,10 +102,12 @@ test("přehled výkonů propojuje fixy s barogramem a obnovuje volby z JSON", as
   expect(initial.selections.release).toBeNull();
   expect(initial.eventProposals.landing[0].evidence.clockUtc).toBe("15:23:09");
   expect(initial.performances.claims.find(({ id }: { id: string }) => id === "silver_distance").actual).toBeNull();
+  await flightNavigation(page, "Výstupy").click();
   await page.getByRole("button", { name: "Stáhnout XLSX" }).click();
   await expect(page.getByRole("alert")).toContainText("Zvolte zaznamenané fixy začátku rozjezdu a přistání.");
   await expect(page.getByLabel("Index fixu · Přistání")).toHaveValue("");
 
+  await flightNavigation(page, "Hodnocení letu").click();
   await openMarkEvent(page);
   await page.getByRole("button", { name: "Začátek rozjezdu zde", exact: true }).click();
   await expect(eventRow(page, "Začátek rozjezdu")).toContainText("Ruční volba");
@@ -119,11 +121,13 @@ test("přehled výkonů propojuje fixy s barogramem a obnovuje volby z JSON", as
   await expect(eventRow(page, "Vypnutí")).toContainText("Potvrzeno");
   await eventRow(page, "Vypnutí").getByRole("button", { name: "Vypnutí", exact: true }).click();
   const releaseIndex = (await page.getByRole("slider", { name: "Časová osa celého letu" }).getAttribute("aria-valuenow"))!;
+  await flightNavigation(page, "Výstupy").click();
   const rollInput = page.getByLabel("Index fixu · Vzlet");
   await rollInput.fill(releaseIndex);
   await page.getByRole("button", { name: "Použít indexy" }).click();
   await expect(page.getByRole("alert")).toContainText("Začátek rozjezdu musí předcházet vypnutí.");
   await expect(rollInput).toHaveValue("0");
+  await flightNavigation(page, "Hodnocení letu").click();
   const toggle = height.getByRole("button", { name: "Stříbrné převýšení" });
   await toggle.click();
   await expect(toggle).toHaveAttribute("aria-expanded", "true");
@@ -150,10 +154,12 @@ test("přehled výkonů propojuje fixy s barogramem a obnovuje volby z JSON", as
   await (await reopening).setFiles({ name: saved.suggestedFilename(), mimeType: "application/json", buffer });
   await expect(page.getByText(/Uložená revize 3 z/)).toBeVisible();
   await expect(eventRow(page, "Začátek rozjezdu")).toContainText("Ruční volba");
+  await flightNavigation(page, "Výstupy").click();
   await expect(page.getByLabel("Index fixu · Vzlet")).toHaveValue("0");
   await expect(page.locator("#excel-export")).toContainText("Diamantu na vzdálenost se dvěma OB");
   await page.getByLabel("Index fixu · Přistání").fill("1000");
   await page.getByRole("button", { name: "Použít indexy" }).click();
+  await flightNavigation(page, "Hodnocení letu").click();
   await expect(page.locator(".event-table")).toContainText("Přistání");
   const revisedDownload = page.waitForEvent("download");
   await page.getByRole("button", { name: "Uložit hodnocení", exact: true }).click();
@@ -310,14 +316,18 @@ test("časovaný tlakový fix lze vybrat jako konec úseku", async ({ page }) =>
   await expect(height.locator(".claim-badge.badge-outline")).toHaveText("bez kalibrace");
   await expect(height.getByText("Velmi doporučujeme doplnit kalibraci.", { exact: true })).toBeVisible();
 
+  await flightNavigation(page, "Výstupy").click();
   const landingInput = page.getByLabel("Index fixu · Přistání");
   const apply = page.getByRole("button", { name: "Použít indexy" });
   await landingInput.fill("3");
   await apply.click();
+  await flightNavigation(page, "Hodnocení letu").click();
   await expect(eventRow(page, "Přistání")).toContainText("08:01:30");
+  await flightNavigation(page, "Výstupy").click();
   await landingInput.fill("2");
   await apply.click();
   await expect(page.getByRole("alert")).toContainText("Přistání vyžaduje časovaný fix s platnou polohou.");
   await expect(landingInput).toHaveValue("3");
+  await flightNavigation(page, "Hodnocení letu").click();
   await expect(eventRow(page, "Přistání")).toContainText("08:01:30");
 });
