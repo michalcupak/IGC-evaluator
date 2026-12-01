@@ -41,6 +41,7 @@ export default defineConfig(async ({ command, isPreview }) => {
   }
   return {
     root,
+    base: "/app/igc-evaluator/",
     define: { __IGC_APP_VERSION__: JSON.stringify(app.version), __IGC_APP_UPDATED_AT__: JSON.stringify(app.appUpdatedAt) },
     server: { host: "127.0.0.1", fs: { allow: [dirname(root.replace(/\/$/, ""))] } },
     build: { outDir: "../dist/web", emptyOutDir: true },
