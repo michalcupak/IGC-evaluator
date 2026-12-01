@@ -227,9 +227,6 @@ export function FlightView({ flight, result, preview, previewPending, calibratio
     { label: "Nastavit vypnutí", enabled: canUseFix, choose: markFix("release") },
     { label: "Konec úseku zde", enabled: canUseEnd && afterRelease, choose: markFix("end") },
     { label: "Přistání zde", enabled: canUseFix && afterRelease, choose: markFix("landing") },
-    { label: "Počátek měření zde", enabled: canUseFix, separated: true, choose: () => {
-      if (fix) onChange({ ...selections, distanceOrigin: { kind: "fix", fixIndex: fix.index } });
-    } },
   ];
   const pilot = headerValue(flight.headers, "PLT");
   const crew = headerValue(flight.headers, "CM2");

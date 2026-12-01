@@ -263,7 +263,7 @@ test("mapa s barogramem podporuje dlaždice, ovládání a celou obrazovku", asy
   ]);
   await mark.click();
   await expect(panel.locator(".mark-event-options button")).toHaveText([
-    "Začátek rozjezdu zde", "Nastavit vypnutí", "Konec úseku zde", "Přistání zde", "Počátek měření zde",
+    "Začátek rozjezdu zde", "Nastavit vypnutí", "Konec úseku zde", "Přistání zde",
   ]);
   await page.keyboard.press("ArrowRight");
   await expect(timeline).toHaveAttribute("aria-valuenow", "3");

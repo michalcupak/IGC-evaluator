@@ -3,7 +3,6 @@ import { useId, useRef, useState } from "react";
 export interface EventAction {
   readonly label: string;
   readonly enabled: boolean;
-  readonly separated?: boolean;
   readonly choose: () => void;
 }
 
@@ -27,8 +26,7 @@ export function MarkEvent({ actions, disabled }: { actions: readonly EventAction
       aria-disabled={unavailable && !open}
       onClick={() => { if (open || !unavailable) setOpen(!open); }}>Označit událost</button>
     <div className="mark-event-options" id={id} hidden={!open}>
-      {actions.map(({ label, enabled, separated, choose }) => <button key={label} type="button"
-        className={separated ? "table-button mark-event-separated" : "table-button"}
+      {actions.map(({ label, enabled, choose }) => <button key={label} type="button" className="table-button"
         disabled={disabled || !enabled} onClick={() => { close(); choose(); }}>{label}</button>)}
     </div>
   </div>;
