@@ -474,6 +474,7 @@ export function observeTurnpoint(
   }
   const cylinder: Entry[] = [];
   const sector: Entry[] = [];
+  const recordedEntries: Record<ZoneKind, Entry[]> = { cylinder: [], sector: [] };
   const uncertain: (Entry & { kind: ZoneKind; reasons: ReviewReason[] })[] = [];
   const uncertainFixes: { fix: PositionFix; kind: ZoneKind; reason: ReviewReason }[] = [];
   for (const [i, { fix, vector }] of projected.entries()) {
@@ -505,10 +506,13 @@ export function observeTurnpoint(
       if (conflicts.has(fix.time.elapsedSeconds)) uncertainFixes.push({ fix, kind, reason: "conflicting_duplicate_position" });
       else if (kind === "sector" && radiusOf(vector) >= projectionLimitM) {
         uncertainFixes.push({ fix, kind, reason: "projection_ambiguity" });
-      } else (kind === "cylinder" ? cylinder : sector).push(recorded);
+      } else {
+        recordedEntries[kind].push(recorded);
+        (kind === "cylinder" ? cylinder : sector).push(recorded);
+      }
     }
   }
-  return { frame, projected, cylinder, sector, uncertain, uncertainFixes, conflicts };
+  return { frame, projected, cylinder, sector, recordedEntries, uncertain, uncertainFixes, conflicts };
 }
 
 export type TurnObservation = ReturnType<typeof observeTurnpoint>;
@@ -534,6 +538,43 @@ export function turnProof(observation: TurnObservation, after: number, before: n
   const sector = kind === "cylinder" ? null : firstEntry(observation.sector, after, before);
   if (sector && (!cylinder || sector.time <= cylinder.time)) return { ...sector, kind: "sector" };
   return cylinder ? { ...cylinder, kind: "cylinder" } : null;
+}
+
+export function earliestTurnProof(regions: readonly TurnObservation[], after: number, before: number, kind: ZoneKind,
+  recordedOnly = false,
+): TurnProof | null {
+  let earliest: TurnProof | null = null;
+  for (const region of regions) {
+    const entry = firstEntry(recordedOnly ? region.recordedEntries[kind] : region[kind], after, before);
+    if (entry && (earliest === null || entry.time < earliest.time)) earliest = { ...entry, kind };
+  }
+  return earliest;
+}
+
+export function preferRecordedTurnSequence(regions: readonly (readonly TurnObservation[])[],
+  proofs: readonly TurnProof[], from: number, to: number,
+) {
+  function canFinish(nextIndex: number, after: number) {
+    for (let i = nextIndex; i < proofs.length; i++) {
+      const next = earliestTurnProof(regions[i]!, after, to, proofs[i]!.kind);
+      if (next === null) return false;
+      after = next.time;
+    }
+    return true;
+  }
+  const selected: TurnProof[] = [];
+  let after = from;
+  for (const [index, { kind }] of proofs.entries()) {
+    const areas = regions[index]!;
+    const fix = earliestTurnProof(areas, after, to, kind, true);
+    // The first fix leaves the largest window for the remaining turns. Keep the
+    // earliest intersection when taking that fix would lose the sequence.
+    const next = fix && canFinish(index + 1, fix.time) ? fix : earliestTurnProof(areas, after, to, kind);
+    if (next === null) return null;
+    selected.push(next);
+    after = next.time;
+  }
+  return selected;
 }
 
 export function turnEvidence(observation: TurnObservation, proof: TurnProof, heights: Heights) {

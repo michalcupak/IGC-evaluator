@@ -53,6 +53,12 @@ Návrh přistání hledá první pravděpodobný dotyk po zvoleném nebo navrže
 
 V části **Přehled výkonů** rozbalte nárok, který vás zajímá. Porovnejte požadavek, zjištěnou hodnotu a srážky. Kliknutím na důkaz přiblížíte mapu a barogram. U vzdálenostní varianty můžete použít také **Zobrazit trať na mapě**. Jednotlivé nároky mohou používat odlišné body téhož letu.
 
+Infobox **Volná vzdálenost** uvádí nejdelší doloženou vzdálenost po srážkách z hledání vzdálenostního diplomu i pod jeho hranicí 750 km. Delší varianta s výhradou je označena **K posouzení**.
+
+Tabulka **Varianty tratě** uvádí start, otočné body a cíl v pořadí průletu. Štítek **Deklarace** značí přesnou původní trať z IGC. Ta se zobrazí přednostně, pokud stejně průkazně splňuje danou podmínku a u diplomu dosáhne stejného stupně. V **Důkazních bodech** označuje štítek **Deklarovaný bod** každou použitou deklarovanou pásku a každý deklarovaný otočný bod, i u odvozené varianty. Tlačítkem **Zobrazit variantu** přepnete hodnoty a důkazní body pro prohlížení. Stav podmínky dál vychází z nejlépe doložené varianty. Tlačítko **Zpět k automatickému výběru** obnoví výchozí zobrazení.
+
+Pro zlatou vzdálenost, diamant na vzdálenost a diplom lze v důkazních bodech použít **Prověřit vybraný cílový fix**. Fix označený v mapě nebo barogramu se přidá do hledání jako další kandidát na cíl. Tlačítko **Zrušit zvolený cíl** tohoto kandidáta odebere.
+
 Záhlaví **Předběžný výsledek** vypíše použité návrhy a jejich časy. Z nich se odvodí i dostupné body převýšení a průlety v kartě **Události**. Dosažení deklarovaného otočného bodu se zobrazí i v neúplné trati. JSON uchovává návrhy a výsledky z ručně zvolených nebo potvrzených vstupů. Excel vyžaduje výslovně zvolené body.
 
 Štítek **bez kalibrace** označuje výsledek z původních tlakových výšek. Stav **V prohledaném úseku nesplněno** vyžaduje dostatečné pokrytí hledání. U převýšení a vzdálenosti po srážkách aplikace při odstupu od limitu menším než 100 m výrazně doporučí doplnit kalibraci. Požadavky na kalibrační doklad jsou u nároku ve **Formálních dokladech**. Společný řádek **Vytrvalost · 5 hodin** uvádí měření pro stříbrnou i zlatou podmínku.

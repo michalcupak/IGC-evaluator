@@ -233,8 +233,11 @@ tbody tr:last-child > * { border-bottom: 0; }
 .event-group > tr:first-child > * { border-bottom: 1px solid var(--border); }
 .event-table .event-proposals > td { padding: 9px 12px; border-bottom: 1px solid var(--border); background: #eef3ec; }
 .event-candidates { display: grid; gap: 6px; }
-.event-candidates .event-candidate { min-width: 0; margin: 0; padding: 7px 9px;
+.event-candidates .event-candidate { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start;
+  min-width: 0; margin: 0; padding: 7px 9px;
   background: var(--surface); border: 1px solid var(--border); border-radius: 6px; }
+.event-candidate > .button { justify-self: end; }
+.event-candidate > details { grid-column: 1 / -1; }
 .event-candidate small { display: block; margin-top: 3px; }
 .event-candidates .event-candidate.active { border-color: #a8cbb0; background: #edf6eb; }
 .event-table > tbody > tr:is(.selected, :hover) { background: #edf5ed; }
@@ -346,8 +349,16 @@ details[open] > summary { margin-bottom: 8px; }
 .performance-details p { margin: 6px 0; }
 .performance-details ul { padding-left: 18px; }
 .performance-details .evidence-link { display: block; text-wrap: wrap; margin-block: 6px; }
+.proof-point-label { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 7px; }
 .performance-panel .performance-details .performance-variant { margin: 8px 0 0 8px; padding: 7px 9px; background: #f6f8f4;
   border: 1px solid var(--border); border-left: 3px solid #b6c9b9; border-radius: 5px; }
+.performance-variant-table { margin-top: 9px; }
+.performance-variant-table .compact-table tbody tr.active-variant { background: #edf5ed; }
+.performance-variant-table :is(th, td) > small { display: block; margin-top: 4px; }
+.performance-variant-table th > .claim-badge { width: fit-content; }
+.performance-variant-table .numeric { white-space: nowrap; }
+.performance-heading .variant-declaration { margin-inline-start: 7px; }
+.performance-heading .claim-badges + small { display: block; margin-top: 5px; }
 .performance-panel input[type="checkbox"] { width: auto; margin-right: 8px; }
 .claim-badge { display: inline-block; padding: 4px 7px; border-radius: 8px; background: #e7ebe8;
   color: #44544e; font-weight: 680; font-size: .76rem; line-height: 1.24; }

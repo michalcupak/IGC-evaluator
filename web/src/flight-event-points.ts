@@ -44,10 +44,10 @@ function coursePoints(course: Course | undefined, declaration: ImportedIgc["orig
         evidence: turn.selected, state: provisional ? "Návrh · " + zone : zone, provisional });
     }
   } else if (course && "incompleteObservations" in course) {
-    course.incompleteObservations?.forEach(({ firstCylinderEntry, firstSectorEntry }, index) => {
+    course.incompleteObservations?.forEach(({ firstCylinderEntry, firstSectorEntry, firstCylinderFix, firstSectorFix }, index) => {
       const cylinderFirst = firstCylinderEntry &&
         (!firstSectorEntry || firstCylinderEntry.elapsedSeconds < firstSectorEntry.elapsedSeconds);
-      const reached = cylinderFirst ? firstCylinderEntry : firstSectorEntry;
+      const reached = cylinderFirst ? firstCylinderFix ?? firstCylinderEntry : firstSectorFix ?? firstSectorEntry;
       const declaredIndex = ("turnpointOrder" in course ? course.turnpointOrder?.[index] : undefined) ?? index + 1;
       const zone = cylinderFirst ? "Cylindr" : "Sektor";
       if (reached) points.push({ name: "OB " + declaredIndex + " · " + (name(index + 1) ?? "Otočný bod"),

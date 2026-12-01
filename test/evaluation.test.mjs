@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { ConfirmedCalibration } from "../dist/calibration.js";
-import { lineCrossings, observeTurnpoint, describeTurnpoint, turnProof } from "../dist/course-zones.js";
+import { lineCrossings, observeTurnpoint, describeTurnpoint, preferRecordedTurnSequence, turnEvidence, turnProof } from "../dist/course-zones.js";
 import { evaluateDiamondFlight, evaluationCoreVersion } from "../dist/evaluation.js";
 import { readEvaluationArchive } from "../dist/evaluation-archive.js";
 import { withEvent } from "../dist/evaluation-events.js";
@@ -69,6 +69,8 @@ test("referenční let nezávisle najde VBT, OB a KBT a spočítá podmíněnou 
     assert.equal(turn.closestFix.clockUtc, expected.closest_fix);
     near(turn.closestFix.distanceM, expected.closest_distance_m, 0.01);
     assert.equal(turn.selectedZone, "cylinder");
+    assert.equal(turn.selected.kind, "recorded");
+    assert.equal(turn.selected.clockUtc, expected.first_inside_fix);
     assert.equal(turn.firstSectorEntry, null);
   });
   assert.ok(claim.course.startCandidates.some((candidate) => candidate.eligibility === "before_release"));
@@ -426,8 +428,34 @@ test("po dřívějším vstupu do válce lze pro stejný OB použít pozdější
   assert.equal(selected.turnpoints[0].firstCylinderFix.fixIndex, 2);
   assert.equal(selected.turnpoints[0].firstSectorFix.fixIndex, 3);
   assert.equal(selected.turnpoints[0].selectedZone, "sector");
+  assert.equal(selected.turnpoints[0].selected.fixIndex, 3);
   assert.equal(selected.turnpoints[1].selectedZone, "cylinder");
   assert.equal(result.claims[0].calculation.zoneDeductionM, 1_000);
+});
+
+test("fix uvnitř válce má přednost, pokud lze doložit následující OB", async () => {
+  for (const [lastLon, firstKind] of [[-0.01, "interpolated"], [0.01, "recorded"]]) {
+    const flight = await synthetic([[0, -0.01], [2, 0.01], [4, 0], [6, lastLon]]
+      .map(([t, lon]) => igcFix(clockAt(t), 0, lon)));
+    const zones = [0, 0.01].map((lon) => observeTurnpoint(flight.fixes.filter(isPositionFix), {
+      center: { lat: 0, lon }, forwardAzimuthDeg: 0, sectorAvailable: false,
+    }));
+    const first = turnProof(zones[0], -1, 7, "cylinder");
+    const second = turnProof(zones[1], first.time, 7, "cylinder");
+    const selected = preferRecordedTurnSequence(zones.map((zone) => [zone]), [first, second], -1, 7);
+    const heights = pressureHeights(flight.recorder);
+    const points = selected.map((point, i) => turnEvidence(zones[i], point, heights));
+    assert.equal(points[0].kind, firstKind);
+    assert.equal(points[1].kind, "recorded");
+    if (firstKind === "recorded") {
+      assert.equal(points[0].fixIndex, 2);
+      assert.equal(points[1].fixIndex, 3);
+    } else {
+      assert.equal(points[0].before.fixIndex, 0);
+      assert.equal(points[0].after.fixIndex, 1);
+      assert.equal(points[1].fixIndex, 1);
+    }
+  }
 });
 
 test("válec lze protnout mezi vnějšími fixy, spojnice přes mezeru zůstane nejistá", async () => {

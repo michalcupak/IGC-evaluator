@@ -7,6 +7,7 @@ import { isPositionFix, isTimedFix, recordedEvidence, type TimedFix } from "../.
 import type { Coordinates } from "../../src/geodesy.js";
 import { headerValue, type IgcFix } from "../../src/igc.js";
 import type { DistanceVariant } from "../../src/performance-distance.js";
+import { freeDistance } from "../../src/performance-presentation.js";
 import type { PerformancePreview } from "../../src/performance-preview.js";
 import { pressureHeights } from "../../src/pressure.js";
 import { eventNames, evidenceTime, FlightEvents, type EventCandidate, type FixEvidence, type FlightEvent } from "./flight-events.js";
@@ -117,11 +118,12 @@ export function FlightView({ flight, result, preview, previewPending, calibratio
     if (focus) selectFixAt(focus.fixIndex + (event.key === "ArrowLeft" ? -1 : 1));
   }
 
-  function selectEvidence(next: FixEvidence, mapLocation?: Coordinates) {
+  function selectEvidence(next: FixEvidence, mapLocation?: Coordinates, fromVariant = false) {
     const selectedFix = next.kind === "recorded" ? flight.fixes[next.fixIndex] : null;
     const hasUsableCoordinates = selectedFix && isPositionFix(selectedFix) &&
       !result.statistics.continuity.position.conflictingFixes.some(({ elapsedSeconds }) => elapsedSeconds === next.elapsedSeconds);
-    const coordinates = next.kind === "interpolated" || hasUsableCoordinates ? next.coordinates : null;
+    const coordinates = next.kind === "interpolated" || hasUsableCoordinates ? next.coordinates
+      : fromVariant && selectedFix?.quality === "A" ? selectedFix.coordinates : null;
     setEvidence(next);
     setCurrent({
       elapsed: next.elapsedSeconds,
@@ -233,13 +235,28 @@ export function FlightView({ flight, result, preview, previewPending, calibratio
   const crew = headerValue(flight.headers, "CM2");
   const gliderType = headerValue(flight.headers, "GTY");
   const competitionId = headerValue(flight.headers, "CID");
-  const gliderIdentifiers = [flight.gliderId, competitionId].filter(Boolean).join(" · ");
+  const gliderDetails = [competitionId && competitionId, flight.gliderId && gliderType].filter(Boolean).join(" · ");
+  const distanceVariants = (preview?.results ?? result.performances)?.claims.find(({ id }) => id === "diploma")?.variants ?? [];
+  const { provenM, reviewM } = freeDistance(distanceVariants);
+  const distanceM = provenM ?? reviewM;
 
   return <>
     <div className="metric-strip">
-      <div><span>Pilot</span><strong className="text-metric">{pilot ?? "—"}</strong>{crew && <small>Druhý člen posádky · {crew}</small>}</div>
-      <div><span>Kluzák</span><strong className="text-metric">{gliderType ?? (gliderIdentifiers || "—")}</strong>
-        {gliderType && gliderIdentifiers && <small>{gliderIdentifiers}</small>}</div>
+      <div>
+        <span>Pilot a kluzák</span>
+        <div>
+          <strong className="text-metric">{pilot ?? "—"}</strong>
+          {crew && <small> + {crew}</small>}
+        </div>
+        <div>
+          <strong className="text-metric">{flight.gliderId ?? gliderType ?? "—"}</strong>
+          {gliderDetails && <small> · {gliderDetails}</small>}
+        </div>
+      </div>
+      <div><span>Volná vzdálenost</span><strong>{fmt(distanceM === null ? null : distanceM / 1000, "km")}</strong>
+        <small>{preview ? "Podle návrhů událostí · po srážkách" : "Nejlepší nalezená trať po srážkách"}</small>
+        {reviewM !== null && <small className="calculation-input-missing">{provenM !== null ?
+          "Delší varianta k posouzení · " + fmt(reviewM / 1000, "km") : "K posouzení"}</small>}</div>
       <div><span>Převýšení v úseku</span><strong>{fmt(stats.gain?.gainM, "m")}</strong>
         <small>{provisional ? "Podle návrhů událostí" : "Od vypnutí · do zvoleného konce"}</small></div>
       <div><span>Použitá pravidla</span><ul className="used-rules">{result.rules.documents.map((document) => {
@@ -317,7 +334,7 @@ export function FlightView({ flight, result, preview, previewPending, calibratio
       onChange={(performances) => onChange({ ...selections, performances })}
       onPoint={(point, variant) => {
         setPerformanceMap({ revision: result.revision, variant });
-        selectEvidence(point.evidence);
+        selectEvidence(point.evidence, undefined, variant !== null);
         document.getElementById("flight-map")?.scrollIntoView();
       }}
       onVariant={(variant) => {

@@ -2,9 +2,9 @@ import { useId, useState } from "react";
 import type { EvaluationSnapshot } from "../../src/evaluation.js";
 import { continuityWarning, continuityWarningSeconds } from "../../src/flight-analysis.js";
 import { isDeclaredLineVariant, type DistanceVariant, type PerformancePoint } from "../../src/performance-distance.js";
-import { performancePresentation } from "../../src/performance-presentation.js";
+import { declarationBadge, defaultPerformanceVariant, performancePresentation } from "../../src/performance-presentation.js";
 import type { PerformancePreview } from "../../src/performance-preview.js";
-import type { PerformanceSelections } from "../../src/performances.js";
+import { performanceOutcomeNotes, type PerformanceSelections } from "../../src/performances.js";
 import { eventNames, evidenceTime } from "./flight-events.js";
 import { PanelProgress } from "./progress.js";
 import { fmt } from "./ui.js";
@@ -49,20 +49,100 @@ function pointLabel({ evidence }: PerformancePoint) {
 }
 
 function proofButton(point: PerformancePoint, variant: DistanceVariant | null,
-  onPoint: (point: PerformancePoint, variant: DistanceVariant | null) => void,
+  onPoint: (point: PerformancePoint, variant: DistanceVariant | null) => void, declared = false,
 ) {
   return <div key={point.name}>
-    <button type="button" className="table-button evidence-link" onClick={() => onPoint(point, variant)}>
-      {point.name} · {pointLabel(point)}
-    </button>
+    <div className="proof-point-label">
+      <button type="button" className="table-button evidence-link" onClick={() => onPoint(point, variant)}>
+        {point.name} · {pointLabel(point)}
+      </button>
+      {declared && <small className="claim-badge badge-outline">Deklarovaný bod</small>}
+    </div>
     {point.directionAfter && <small>Směr průletu · fix #{point.directionAfter.fixIndex} · řádek {point.directionAfter.lineNumber}</small>}
   </div>;
 }
 
-function variantLabel(variant: Pick<DistanceVariant, "type" | "startKind" | "finishKind" | "turnpointOrder">) {
-  return [typeNames[variant.type], variant.turnpointOrder.length ? "OB " + variant.turnpointOrder.join(" → ") : null,
-    variant.startKind === "release" ? "vypnutí" : "startovní páska",
-    variant.finishKind === "fix" ? "cílový fix" : "cílová páska"].filter(Boolean).join(" · ");
+type Declaration = EvaluationSnapshot["originalDeclaration"];
+type Route = Pick<DistanceVariant, "startKind" | "finishKind" | "turnpointOrder">;
+
+function isDeclaredProofPoint(variant: DistanceVariant | null, declaration: Declaration, index: number) {
+  if (!variant || !declaration) return false;
+  const finish = variant.points.length - 1;
+  const start = finish - variant.turnpointOrder.length - 1;
+  if (index === start) return variant.startKind === "line";
+  if (index === finish) return variant.finishKind === "line";
+  return index > start && index < finish;
+}
+
+function routeLabel(route: Route, declaration: Declaration) {
+  function named(label: string, name: string | undefined) {
+    return name ? label + " · " + name : label;
+  }
+  const points = declaration?.route;
+  return [route.startKind === "release" ? "Vypnutí" : named("Startovní páska", points?.[0]?.name),
+    ...route.turnpointOrder.map((index) => named("OB " + index, points?.[index]?.name)),
+    route.finishKind === "fix" ? "Cílový fix" : named("Cílová páska", points?.at(-1)?.name)].join(" → ");
+}
+
+function endpointLabel({ evidence }: PerformancePoint) {
+  const time = evidenceTime(evidence) + (evidence.timestampUtc || evidence.kind === "recorded" ? " UTC" : "");
+  return evidence.kind === "recorded" ? time + " · fix #" + evidence.fixIndex : time;
+}
+
+function coverageHeading(claim: Claim) {
+  const { complete, fromElapsedSeconds, end } = claim.searchCoverage;
+  if (complete) return "Úplně prověřený vybraný úsek.";
+  if (fromElapsedSeconds === null) return "K vymezení hledání chybí vypnutí.";
+  if (end === "last_timed_fix") return "Hledání sahá k poslednímu časovanému fixu. Konec úseku zatím chybí.";
+  if (claim.unit === "distance" && claim.id !== "silver_distance") {
+    if (claim.id === "diamond_goal") return "Hledání se omezuje na deklarovaný uzavřený návrat nebo trojúhelník.";
+    return "Automatické hledání prověřuje omezený výběr cílů u tratí s proměnlivou geometrií.";
+  }
+  if (claim.evidence.continuityGap) return continuityWarning(claim.evidence.continuityGap.seconds);
+  if (claim.evidence.gainHeightData) return claim.evidence.gainHeightData.reason;
+  return claim.id === "silver_distance" ? "Úplný závěr vyžaduje použitelnou polohu rozjezdu, vypnutí a cílových fixů."
+    : "Časový průběh úseku nedokládají všechny potřebné záznamy.";
+}
+
+function VariantTable({ claim, declaration, activeId, onSelect }: {
+  claim: Claim;
+  declaration: Declaration;
+  activeId: string | undefined;
+  onSelect: (id: string) => void;
+}) {
+  const attempts = claim.searchCoverage.attempts.filter(({ issue }) => issue);
+  if (claim.variants.length === 0 && attempts.length === 0) return null;
+  return <div className="table-wrap performance-variant-table"><table className="compact-table" aria-label="Varianty tratě">
+    <thead><tr><th scope="col">Typ trati</th><th scope="col">Body v pořadí</th><th scope="col">Délka</th>
+      <th scope="col">Srážky</th><th scope="col">Po srážkách</th><th scope="col">Výběr</th></tr></thead>
+    <tbody>
+      {claim.variants.map((variant) => {
+        const { id, score, possibleM } = variant;
+        const badge = declarationBadge(variant, declaration, claim.evidence.declaration.status);
+        const start = variant.points.at(-variant.turnpointOrder.length - 2);
+        const finish = variant.points.at(-1);
+        return <tr key={id} className={id === activeId ? "active-variant" : undefined}>
+          <th scope="row">{typeNames[variant.type]}{badge && <small className="claim-badge badge-outline">{badge}</small>}</th>
+          <td>{routeLabel(variant, declaration)}
+            {start && finish && <small>Start {endpointLabel(start)} → Cíl {endpointLabel(finish)}</small>}
+            {variant.requestedFor && <small>Ručně přidaný cíl</small>}
+            {variant.issue && <small className="calculation-input-missing">{variant.issue}</small>}</td>
+          <td className="numeric">{units(variant.courseM, "distance")}</td>
+          <td className="numeric">{units(score ? score.zoneDeductionM + score.heightDeductionM : null, "distance")}</td>
+          <td className="numeric">{units(score?.officialM, "distance")}
+            {possibleM !== undefined && <small>Možná až {units(possibleM, "distance")}</small>}</td>
+          <td><button className="button small" type="button" aria-pressed={id === activeId}
+            onClick={() => onSelect(id)}>{id === activeId ? "Zobrazená varianta" : "Zobrazit variantu"}</button></td>
+        </tr>;
+      })}
+      {attempts.map((attempt, index) => <tr key={index}>
+        <th scope="row">{typeNames[attempt.type]}</th><td>{routeLabel(attempt, declaration)}
+          {attempt.requestedFor && <small>Ručně přidaný cíl</small>}
+          <small className="calculation-input-missing">{attempt.issue}</small></td>
+        <td colSpan={4}>Důkaz trati chybí</td>
+      </tr>)}
+    </tbody>
+  </table></div>;
 }
 
 export function PerformancePanel({ results, declaration, preview, previewPending, missingRelease, choices, busy, focusedFixIndex, onChange, onPoint, onVariant }: {
@@ -80,6 +160,7 @@ export function PerformancePanel({ results, declaration, preview, previewPending
 }) {
   const panelId = useId();
   const [expandedClaims, setExpandedClaims] = useState<Set<string>>(() => new Set());
+  const [variantViews, setVariantViews] = useState<{ results: Results; ids: Record<string, string | null> } | null>(null);
   const selected: PerformanceSelections = choices ?? { rollStartFixIndex: null, gnssPositionRecorder: false };
   function toggleClaim(id: string) {
     setExpandedClaims((open) => {
@@ -98,7 +179,9 @@ export function PerformancePanel({ results, declaration, preview, previewPending
     <header className="panel-head"><h2>Přehled výkonů</h2></header>
     <p className="panel-body">Tato revize pochází z doby před přidáním přehledu. Vytvořte novou revizi přepočtem letu.</p>
   </section>;
-  const claims = (preview?.results ?? results).claims;
+  const shownResults = preview?.results ?? results;
+  const visibleVariantIds = variantViews?.results === shownResults ? variantViews.ids : {};
+  const claims = shownResults.claims;
   const largestGap = Math.max(0, ...claims.map(({ evidence }) => evidence.continuityGap?.seconds ?? 0));
   const goldDuration = claims.find(({ id }) => id === "gold_duration");
   const silverDuration = claims.find(({ id }) => id === "silver_duration");
@@ -122,16 +205,26 @@ export function PerformancePanel({ results, declaration, preview, previewPending
           <thead><tr><th scope="col">Podmínka a důkazy</th><th scope="col">Stav</th><th scope="col">Požadavek</th>
             <th scope="col">Zjištěno</th><th scope="col">Rozdíl</th><th scope="col">Srážky</th></tr></thead>
           {claims.filter(({ id }) => id !== "gold_duration" || !sameDuration).map((claim) => {
-            const variant = claim.variants.find(({ id }) => id === claim.selectedVariantId) ?? null;
+            const { status, withoutCalibration, calibrationRecommended, missingInputs } = performancePresentation(claim);
+            const scored = claim.variants.find(({ id }) => id === claim.selectedVariantId) ?? null;
+            const automatic = defaultPerformanceVariant(claim, declaration, status);
+            const manual = claim.variants.find(({ id }) => id === visibleVariantIds[claim.id]) ?? null;
+            const variant = manual ?? automatic;
             const score = variant?.score;
-            const possibleLevel = claim.id === "diploma" && variant?.possibleM !== undefined
-              ? Math.floor(variant.possibleM / 250_000) * 250_000 : null;
+            const differentVariant = variant !== null && variant !== scored;
+            const badge = variant && declarationBadge(variant, declaration, claim.evidence.declaration.status);
+            const possibleDistance = Math.max(variant?.possibleM ?? 0, manual ? 0 : scored?.possibleM ?? 0);
+            const possibleLevel = claim.id === "diploma" ? Math.floor(possibleDistance / 250_000) * 250_000 : null;
             const higherLevel = possibleLevel !== null && score?.officialM != null && score.officialM >= claim.threshold &&
-              possibleLevel > Math.floor(score.officialM / 250_000) * 250_000;
-            const actual = claim.actual;
+              possibleLevel > (claim.diplomaLevelM ?? Math.floor(score.officialM / 250_000) * 250_000);
+            const actual = differentVariant ? score?.officialM ?? null : claim.actual;
+            const difference = actual !== null ? actual - claim.threshold : null;
+            const points = differentVariant ? variant.points : claim.points;
+            const meetsLimit = differentVariant ? score == null ? null : actual !== null && actual >= claim.threshold &&
+              (claim.id !== "silver_distance" || (variant.distanceFromRollM ?? -Infinity) >= claim.threshold) : claim.numericalConditionMet;
             const earlierProof = claim.measurementAlternatives.find(({ issue }) => issue === null);
-            const longerDistance = claim.unit === "distance" && actual !== null && claim.evidence.continuityGap?.kind === "long_gap"
-              ? Math.max(actual, ...claim.variants.map(({ score }) => score?.officialM ?? -Infinity)) : null;
+            const longerDistance = !manual && claim.unit === "distance" && claim.actual !== null && claim.evidence.continuityGap?.kind === "long_gap"
+              ? Math.max(claim.actual, ...claim.variants.map(({ score }) => score?.officialM ?? -Infinity)) : null;
             const longerDuration = claim.unit === "duration" && actual !== null
               ? claim.measurementAlternatives.find(({ value }) => value > actual) : undefined;
             const shown = longerDuration?.value ?? actual;
@@ -141,7 +234,12 @@ export function PerformancePanel({ results, declaration, preview, previewPending
                 (item.score?.officialM ?? -Infinity) >= claim.threshold) : undefined;
             const sharedDuration = sameDuration && claim.id === "silver_duration" ? goldDuration : undefined;
             const title = sharedDuration ? "Vytrvalost · 5 hodin" : claim.name;
-            const { status, withoutCalibration, calibrationRecommended, missingInputs } = performancePresentation(claim);
+            const otherProof = manual && status === "satisfied" && (manual.issue !== null || meetsLimit !== true);
+            const variantReasons = differentVariant && claim.reasons.filter((reason) => reason !== scored?.issue &&
+              reason !== performanceOutcomeNotes.shortOfRollDistance && reason !== performanceOutcomeNotes.beyondHeightLossLimit);
+            function showVariant(id: string | null) {
+              setVariantViews({ results: shownResults, ids: { ...visibleVariantIds, [claim.id]: id } });
+            }
             const canNominate = finishClaims.includes(claim.id);
             const open = expandedClaims.has(claim.id);
             const detailsId = panelId + "-" + claim.id;
@@ -150,10 +248,13 @@ export function PerformancePanel({ results, declaration, preview, previewPending
                 <th scope="row"><button className="table-button performance-toggle" type="button"
                   aria-expanded={open} aria-controls={detailsId} onClick={() => toggleClaim(claim.id)}>
                   <span aria-hidden="true">{open ? "▾" : "▸"}</span>{title}
-                </button></th>
+                </button>{badge && <small className="claim-badge badge-outline variant-declaration">{badge}</small>}</th>
                 <td><div className="claim-badges"><span className={"claim-badge " + status}>{states[status]}</span>
                   {withoutCalibration && <span className="claim-badge badge-outline">bez kalibrace</span>}</div>
-                  {calibrationRecommended && <small className="calibration-warning">Velmi doporučujeme doplnit kalibraci.</small>}</td>
+                  {(differentVariant ? withoutCalibration && difference !== null && Math.min(Math.abs(difference),
+                    variant.distanceFromRollM == null ? Infinity : Math.abs(variant.distanceFromRollM - claim.threshold)) < 100
+                    : calibrationRecommended) && <small className="calibration-warning">Velmi doporučujeme doplnit kalibraci.</small>}
+                  {otherProof && <small>Podmínku dokládá jiná varianta.</small>}</td>
                 <td className="numeric">{units(claim.threshold, claim.unit)}</td>
                 <td><span className="numeric">{units(shown, claim.unit)}</span>
                   {missingInputs.length > 0 && <small className="calculation-input-missing">{missingInputs[0]}</small>}
@@ -163,17 +264,17 @@ export function PerformancePanel({ results, declaration, preview, previewPending
                   {earlierProof && <small className="calculation-input-missing">
                     Podmínku dokládá úsek před mezerou · {units(earlierProof.value, claim.unit)}
                   </small>}
-                  {longerDistance !== null && actual !== null && longerDistance > actual && <small className="calculation-input-missing">
+                  {longerDistance !== null && claim.actual !== null && longerDistance > claim.actual && <small className="calculation-input-missing">
                     Delší varianta {units(longerDistance, "distance")} · k posouzení
                   </small>}
-                  {variant?.issue && claim.actual !== null && <small className="calculation-input-missing">{variant.issue}</small>}
+                  {variant?.issue && <small className="calculation-input-missing">{variant.issue}</small>}
                   {higherLevel && <small className="calculation-input-missing">
                     Vyšší stupeň {units(possibleLevel, "distance")} · k posouzení
                   </small>}
                   {declared && <small className="calculation-input-missing">
                     Deklarovaná trať {units(declared.score?.officialM, "distance")}{declared.issue && " · k posouzení"}
                   </small>}</td>
-                <td className="numeric">{units(longerDuration ? longerDuration.value - claim.threshold : claim.difference, claim.unit)}</td>
+                <td className="numeric">{units(longerDuration ? longerDuration.value - claim.threshold : differentVariant ? difference : claim.difference, claim.unit)}</td>
                 <td className="numeric">{units(score ? score.zoneDeductionM + score.heightDeductionM : null, "distance")}</td>
               </tr>
               <tr className="performance-expanded" id={detailsId} hidden={!open}>
@@ -184,21 +285,24 @@ export function PerformancePanel({ results, declaration, preview, previewPending
                         <h3>{preview ? "Předběžný výpočet" : "Výpočet"}</h3>
                         <p>SC3 {claim.article}{sharedDuration ? " a " + sharedDuration.article + " · Stříbro a zlato" : ""}
                           {" · str. " + claim.page + " PDF · "}{claim.heightSource ? sourceNames[claim.heightSource] : "Čas UTC"}</p>
-                        {claim.numericalConditionMet === true && status !== "satisfied" && <p>Číselný limit dosažen ve výpočtu.</p>}
-                        {claim.numericalConditionMet === false && <p>Limit v zobrazené variantě nedosažen.</p>}
+                        {meetsLimit === true && (status !== "satisfied" || manual?.issue) && <p>Číselný limit dosažen ve výpočtu.</p>}
+                        {meetsLimit === false && <p>Limit v zobrazené variantě nedosažen.</p>}
                         {claim.diplomaLevelM !== null && <p>Stupeň v nejlepší nalezené variantě · {units(claim.diplomaLevelM, "distance")}</p>}
-                        {claim.reasons.map((reason) => <p key={reason}
+                        {(variantReasons || claim.reasons).map((reason) => <p key={reason}
                           className={missingInputs.includes(reason) ? "calculation-input-missing" : undefined}>{reason}</p>)}
-                        {variant && <p>{variantLabel(variant)} · před srážkami {units(variant.courseM, "distance")}</p>}
+                        {differentVariant && variant.issue && <p className="calculation-input-missing">{variant.issue}</p>}
+                        {variant && <p>{typeNames[variant.type]} · {routeLabel(variant, declaration)} · před srážkami {units(variant.courseM, "distance")}</p>}
+                        {manual && <button className="button small" type="button" onClick={() => showVariant(null)}>Zpět k automatickému výběru</button>}
                         {score && <p>Ztráta výšky {fmt(score.lossM, "m")} · mez {fmt(score.limitM, "m")}</p>}
                         {variant?.issue && variant.possibleM !== undefined &&
                           <p>Horní hranice výpočtu {units(variant.possibleM, "distance")}.</p>}
                         {variant?.distanceFromRollM != null && <p>Vzdálenost od začátku rozjezdu {units(variant.distanceFromRollM, "distance")}</p>}
                       </section>
-                      {(variant || claim.points.length > 0 || canNominate) && <section className="performance-section">
+                      {(variant || points.length > 0 || canNominate) && <section className="performance-section">
                         <h3>Důkazní body</h3>
                         {variant && <button className="button small" onClick={() => onVariant(variant)}>Zobrazit trať na mapě</button>}
-                        {claim.points.map((point) => proofButton(point, variant, onPoint))}
+                        {points.map((point, index) => proofButton(point, variant, onPoint,
+                          isDeclaredProofPoint(variant, declaration, index)))}
                         {canNominate && <div className="actions compact">
                           <button className="button small" disabled={busy || focusedFixIndex === null}
                             onClick={() => nominate(claim.id as FinishClaim, focusedFixIndex)}>Prověřit vybraný cílový fix</button>
@@ -211,24 +315,16 @@ export function PerformancePanel({ results, declaration, preview, previewPending
                       </section>}
                     </div>
                     <details className="performance-section"><summary>Rozsah hledání a varianty</summary>
-                      <p>{claim.searchCoverage.complete ? "Úplně prověřený vybraný úsek." : "Neúplné hledání."}</p>
+                      <p>{coverageHeading(claim)}</p>
+                      {!claim.searchCoverage.complete && <p>Výpočet zůstává otevřený pro další varianty nebo doplnění důkazu.</p>}
                       <ul>{claim.searchCoverage.notes.map((note) => <li key={note}>{note}</li>)}</ul>
                       {claim.measurementAlternatives.map((item) =>
                         <details className="performance-variant" key={item.value}><summary>Další úsek · {units(item.value, claim.unit)}</summary>
                           {item.issue && <p>{item.issue}</p>}
                           {item.points.map((point) => proofButton(point, null, onPoint))}
                         </details>)}
-                      {claim.variants.filter(({ id }) => id !== claim.selectedVariantId).map((item) =>
-                        <details className="performance-variant" key={item.id}><summary>{item.requestedFor ? "Zvolený cíl · " : ""}{variantLabel(item)} · {
-                          units(item.score?.officialM, "distance")}</summary>
-                          {item.issue && <p>{item.issue}</p>}
-                          {item.score && <p>Ztráta {fmt(item.score.lossM, "m")} · mez {fmt(item.score.limitM, "m")} · srážky {
-                            units(item.score.zoneDeductionM + item.score.heightDeductionM, "distance")}</p>}
-                          {item.points.map((point) => proofButton(point, item, onPoint))}
-                        </details>)}
-                      {claim.searchCoverage.attempts.filter(({ issue }) => issue).map((attempt) =>
-                        <p key={variantLabel(attempt) + (attempt.requestedFor ?? "")}>{attempt.requestedFor ? "Zvolený cíl · " : ""}
-                          {variantLabel(attempt)} · {attempt.issue}</p>)}
+                      <VariantTable claim={claim} declaration={declaration} activeId={variant?.id}
+                        onSelect={(id) => showVariant(id === automatic?.id ? null : id)} />
                     </details>
                     <details className="performance-section"><summary>Formální doklady</summary>
                       <p>Uznání neposouzeno. Podpis, pohon a kontrola OO čekají na ověření.</p>

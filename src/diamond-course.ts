@@ -1,5 +1,5 @@
 import {
-  courseFrames, describeTurnpoint, distanceCourseFrames, lineCrossings, observeTurnpoint, turnProof,
+  courseFrames, describeTurnpoint, distanceCourseFrames, lineCrossings, observeTurnpoint, preferRecordedTurnSequence, turnProof,
   type TurnObservation, type TurnProof,
 } from "./course-zones.js";
 import type { PositionGapTimes } from "./flight-analysis.js";
@@ -163,18 +163,20 @@ export function searchDiamondCourse(
     eligibility: status !== "in_window" ? status : pair ? "eligible" : "no_complete_route",
   } as const));
 
-  const pair = chosenStart && chosenFinish &&
+  const earliestPair = chosenStart && chosenFinish &&
     preferSectors(turns, lastCrossing(chosenStart), firstCrossing(chosenFinish));
-  const selected = chosenStart && chosenFinish && pair ? {
+  const [firstTurn, secondTurn] = chosenStart && chosenFinish && earliestPair
+    ? preferRecordedTurnSequence([[turns[0]], [turns[1]]], earliestPair, lastCrossing(chosenStart), firstCrossing(chosenFinish)) ?? [] : [];
+  const selected = chosenStart && chosenFinish && firstTurn && secondTurn ? {
     start: { ...chosenStart, status: selection.startId === null ? "candidate" : "manual_override" },
     finish: { ...chosenFinish, status: selection.finishId === null ? "candidate" : "manual_override" },
     turnpoints: [
       { declarationIndex: firstIndex, order: 1, waypoint: route[1], status: "candidate",
-        ...describeTurnpoint(turns[0], chosenStart.evidence.elapsedSeconds, pair[1].time, pair[0], heights) },
+        ...describeTurnpoint(turns[0], chosenStart.evidence.elapsedSeconds, secondTurn.time, firstTurn, heights) },
       { declarationIndex: secondIndex, order: 2, waypoint: route[2], status: "candidate",
-        ...describeTurnpoint(turns[1], pair[0].time, chosenFinish.evidence.elapsedSeconds, pair[1], heights) },
+        ...describeTurnpoint(turns[1], firstTurn.time, chosenFinish.evidence.elapsedSeconds, secondTurn, heights) },
     ],
-    cylinderOnlyCount: pair.filter(({ kind }) => kind === "cylinder").length,
+    cylinderOnlyCount: Number(firstTurn.kind === "cylinder") + Number(secondTurn.kind === "cylinder"),
     durationSeconds: chosenFinish.evidence.elapsedSeconds - chosenStart.evidence.elapsedSeconds,
   } as const : null;
   const courseM = frames.legsM.reduce((sum, leg) => sum + leg, 0);

@@ -33,18 +33,24 @@ test("referenční let lze projít a uloženou revizi zobrazit bez přepočtu", 
 
   await openEventProposals(page, "Vypnutí");
   const logger = page.locator(".candidate").filter({ hasText: "Začátek bezmotorového letu z loggeru" });
+  const confirm = logger.getByRole("button", { name: "Potvrdit", exact: true });
+  const proposalBox = (await logger.boundingBox())!;
+  const confirmBox = (await confirm.boundingBox())!;
+  expect(proposalBox.x + proposalBox.width - (confirmBox.x + confirmBox.width)).toBeCloseTo(10, 0);
   await logger.getByRole("button", { name: /08:59:02/ }).click();
   await expect(page.locator(".profile-readout")).toContainText("08:59:02");
   await expect(page.locator(".map-scale")).toHaveText(/1\s*:\s*50\s*000/);
   const proposals = page.locator(".event-proposals").filter({ has: logger });
   await proposals.getByText("Okolní fixy manévru", { exact: true }).first().click();
   await expect(proposals.getByRole("columnheader", { name: "Směr °" })).toBeVisible();
-  await logger.getByRole("button", { name: "Potvrdit", exact: true }).click();
+  await confirm.click();
   await expect(eventRow(page, "Vypnutí").getByRole("button", { name: /^Návrhy/ })).toHaveAttribute("aria-expanded", "false");
   await expect(page.locator(".event-table")).toContainText("Potvrzeno");
-  await expect(page.locator(".metric-strip")).toContainText("Vit Prokop");
-  await expect(page.locator(".metric-strip")).toContainText("VentusC/17m");
-  await expect(page.locator(".metric-strip")).toContainText("OK-7320 · PD");
+  const identification = page.locator(".metric-strip > div").first();
+  await expect(identification).toContainText("Vit Prokop");
+  await expect(identification).toContainText("VentusC/17m");
+  await expect(identification.locator("strong").filter({ hasText: "OK-7320" })).toBeVisible();
+  await expect(identification).toContainText("Soutěžní znak PD");
   await expect(page.locator(".inspection-grid")).toContainText("510,081 km");
   await page.locator(".event-table").getByRole("button", { name: /^Cílová páska/ }).click();
   await expect(page.locator(".profile-readout")).toContainText("15:15:05.435 UTC");

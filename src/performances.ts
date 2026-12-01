@@ -41,6 +41,8 @@ export const performanceOutcomeNotes = {
   beyondHeightLossLimit: "Výšková ztráta překračuje mez pro trať do 100 km.",
 } as const;
 
+export const distanceThresholdIssue = "Rozporné výšky nebo časy průletu mohou změnit výsledek výkonu.";
+
 function sourceFixes(point: PointEvidence) {
   if (point.kind === "recorded") return [point];
   return point.fraction === 0 ? [point.before] : point.fraction === 1 ? [point.after] : [point.before, point.after];
@@ -288,7 +290,7 @@ export function evaluatePerformances(
       if (variant.issue || low == null || high === undefined) return variant;
       const crossesThreshold = low < threshold && high >= threshold;
       return crossesThreshold
-        ? { ...variant, issue: "Rozporné výšky nebo časy průletu mohou změnit výsledek výkonu." } : variant;
+        ? { ...variant, issue: distanceThresholdIssue } : variant;
     }).sort(compareDistance);
     const meetsDistance = (option: DistanceVariant) => (option.score?.officialM ?? -Infinity) >= threshold &&
       (!silver || (option.distanceFromRollM ?? -Infinity) >= threshold);

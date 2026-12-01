@@ -7,7 +7,7 @@ import { evaluateDiamondFlight, evaluationCoreVersion } from "../dist/evaluation
 import { importIgc } from "../dist/igc.js";
 import { distanceScore } from "../dist/performance-distance.js";
 import { calculatePerformancePreview } from "../dist/performance-preview.js";
-import { performancePresentation } from "../dist/performance-presentation.js";
+import { defaultPerformanceVariant, freeDistance, performancePresentation } from "../dist/performance-presentation.js";
 
 const asOf = "2026-11-23T12:00:00Z";
 
@@ -1028,6 +1028,40 @@ test("nejistý vyšší stupeň diplomu zachová doložených 750 km", async () 
   const selected = item.variants.find(({ id }) => id === item.selectedVariantId);
   assert.ok(selected.possibleM >= 1_000_000);
   assert.equal(selected.issue, null);
+  const distance = freeDistance(item.variants);
+  assert.equal(distance.provenM, item.actual);
+  assert.ok(distance.reviewM >= 1_000_000);
+});
+
+test("volná vzdálenost použije doloženou dolní mez i při nejistém splnění 750 km", async () => {
+  const route = [[0, 0], [0, 3.42], [0, 0]];
+  const track = [
+    [28780, -0.02, 5000], [28800, -0.015, 5000], [28820, 0.01, 5000],
+    [28840, 3.41, 5000], [28860, 3.43, 5000], [28880, 0.04, 3800],
+    [28900, 0.001, 4000], [28900, 0.0015, 4300], [28920, -0.019, 1000],
+  ];
+  for (const [rows, expected] of [
+    [track, 748_095.11],
+    [[...track, [28900, 0.001, 4200, 800, 0, "V"], [28940, -0.02, 1000]], 738_642.33],
+  ]) {
+    const diploma = claim(evaluate(await igc(rows, route), { roll: 0 }), "diploma");
+    assert.equal(diploma.satisfaction, "undetermined");
+    const { provenM, reviewM } = freeDistance(diploma.variants);
+    near(provenM, expected, 0.01);
+    near(reviewM, 763_095.11, 0.01);
+  }
+});
+
+test("přesná deklarace nedostane přednost před vyšším doloženým stupněm diplomu", async () => {
+  const route = [[0, 0], [0, 4.25], [0, 0.40]];
+  const flight = await igc([-0.02, -0.01, 0.01, 0.02, 4.26, 4.24, 0.41, 0.39, -0.60, -0.62]
+    .map((lon, i) => [28780 + 20 * i, lon, 3500]), route);
+  const diploma = claim(evaluate(flight, { roll: 0 }), "diploma");
+  assert.equal(diploma.diplomaLevelM, 1_000_000);
+  assert.ok(diploma.variants.some(({ startKind, finishKind, issue, score }) =>
+    startKind === "line" && finishKind === "line" && issue === null && score.officialM >= 750_000 && score.officialM < 1_000_000));
+  const defaultVariant = defaultPerformanceVariant(diploma, flight.originalDeclaration, performancePresentation(diploma).status);
+  assert.equal(defaultVariant.id, diploma.selectedVariantId);
 });
 
 test("odstupy 20, 21, 60 a 61 sekund mění upozornění a nikdy nezkracují dobu", async () => {
@@ -1488,6 +1522,9 @@ test("36IVALQ1 spočte celou vytrvalost a cílová páska je doložena v obou in
   assert.equal(diploma.satisfaction, "undetermined");
   assert.equal(performancePresentation(diploma).status, "satisfied");
   assert.equal(diploma.numericalConditionMet, true);
+  const distance = freeDistance(diploma.variants);
+  near(distance.provenM, 754_588.49, 0.01);
+  assert.equal(distance.reviewM, null);
   assert.equal(routes.length, 1);
   for (const route of routes) {
     near(route.score.officialM, 753_178.46, 0.01);
@@ -1495,6 +1532,11 @@ test("36IVALQ1 spočte celou vytrvalost a cílová páska je doložena v obou in
     assert.ok([43140, 43141].includes(route.points.at(-1).evidence.before.lineNumber));
     assert.equal(route.points.at(-1).evidence.after.lineNumber, 43143);
   }
+  const preferred = defaultPerformanceVariant(diploma, flight.originalDeclaration, performancePresentation(diploma).status);
+  assert.equal(preferred, routes[0]);
+  const withIssue = { ...diploma, variants: diploma.variants.map((variant) =>
+    variant === preferred ? { ...variant, issue: "Průlet přes mezeru v polohovém záznamu." } : variant) };
+  assert.equal(defaultPerformanceVariant(withIssue, flight.originalDeclaration, "satisfied").id, diploma.selectedVariantId);
 });
 
 const fap = async () => ({
@@ -1510,6 +1552,8 @@ test("původní let 500 km má vlastní body pro zlato, diamant a převýšení;
   const result = evaluate(flight, { release, heights: await fap(), legacyFinish: "start:0:1" });
   assert.equal(result.claims[0].calculation, null);
   const diamond = claim(result, "diamond_distance");
+  const distance = freeDistance(claim(result, "diploma").variants);
+  assert.ok(distance.provenM >= 500_000 && distance.provenM < 750_000);
   assert.equal(diamond.numericalConditionMet, true);
   assert.ok(diamond.variants.some((variant) => variant.startKind === "line" && variant.finishKind === "line" &&
     Math.abs(variant.score?.officialM - fixture.expected.official_distance_m) < 0.001));

@@ -1,4 +1,4 @@
-import { cachedProjection, distanceCourseFrames, lineCrossings, observeTurnpoint, turnEvidence, turnProof,
+import { cachedProjection, distanceCourseFrames, earliestTurnProof, lineCrossings, observeTurnpoint, preferRecordedTurnSequence, turnEvidence, turnProof,
   type AdjacentCrossingPath, type TurnObservation, type TurnProof } from "./course-zones.js";
 import type { PositionGapTimes } from "./flight-analysis.js";
 import { interpolatedEvidence, isPositionFix, recordedEvidence,
@@ -63,6 +63,7 @@ export interface DistanceAttempt extends SearchStats {
 
 export function isDeclaredLineVariant(variant: DistanceVariant, route: readonly Waypoint[]) {
   return variant.startKind === "line" && variant.finishKind === "line" && variant.waypoints.length === route.length &&
+    variant.turnpointOrder.length === route.length - 2 && variant.turnpointOrder.every((index, i) => index === i + 1) &&
     variant.waypoints.every(({ lat, lon }, index) => lat === route[index]!.coordinates.lat && lon === route[index]!.coordinates.lon);
 }
 
@@ -265,25 +266,22 @@ function leastCylinderProofs(observations: readonly TurnObservation[], from: num
 ) {
   // At each turn the future depends only on the arrival time and number of cylinder deductions.
   let arrivals: (readonly TurnProof[] | null)[] = [[]];
-  for (const observation of observations) {
-    const regions = [observation, ...local(observation)];
+  const regions = observations.map((observation) => [observation, ...local(observation)]);
+  for (const areas of regions) {
     const next: (readonly TurnProof[] | null)[] = Array.from({ length: arrivals.length + 1 }, () => null);
     for (const [count, proofs] of arrivals.entries()) {
       if (!proofs) continue;
       const previousTime = proofs.at(-1)?.time ?? from;
       for (const kind of ["sector", "cylinder"] as const) {
-        let proof: TurnProof | null = null;
-        for (const region of regions) {
-          const nextProof = turnProof(region, previousTime, to, kind);
-          if (nextProof && (proof === null || nextProof.time < proof.time)) proof = nextProof;
-        }
+        const proof = earliestTurnProof(areas, previousTime, to, kind);
         const index = count + Number(kind === "cylinder");
         if (proof && proof.time < (next[index]?.at(-1)?.time ?? Infinity)) next[index] = [...proofs, proof];
       }
     }
     arrivals = next;
   }
-  return arrivals.find((proofs) => proofs !== null) ?? null;
+  const earliest = arrivals.find((proofs) => proofs !== null);
+  return earliest ? preferRecordedTurnSequence(regions, earliest, from, to) : null;
 }
 
 function matchesCrossingChoices(a: Endpoint, b: Endpoint) {

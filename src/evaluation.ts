@@ -10,7 +10,7 @@ import { crossingReachesPressureCeiling, diamondDistance, diamondProfile, implem
 import { pressureHeights, type HeightSelection, type HeightSettings } from "./pressure.js";
 import { evaluatePerformances, type PerformanceSelections } from "./performances.js";
 
-export const evaluationCoreVersion = "m6-23";
+export const evaluationCoreVersion = "m6-24";
 
 export interface ReleaseSelection {
   readonly fixIndex: number;
