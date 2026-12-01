@@ -39,7 +39,7 @@ test("referenční let lze projít a uloženou revizi zobrazit bez přepočtu", 
   expect(proposalBox.x + proposalBox.width - (confirmBox.x + confirmBox.width)).toBeCloseTo(10, 0);
   await logger.getByRole("button", { name: /08:59:02/ }).click();
   await expect(page.locator(".profile-readout")).toContainText("08:59:02");
-  await expect(page.locator(".map-scale")).toHaveText(/1\s*:\s*50\s*000/);
+  await expect(page.locator(".map-scale")).toHaveText(/1\s*:\s*20\s*000/);
   const proposals = page.locator(".event-proposals").filter({ has: logger });
   await proposals.getByText("Okolní fixy manévru", { exact: true }).first().click();
   await expect(proposals.getByRole("columnheader", { name: "Směr °" })).toBeVisible();
@@ -48,14 +48,13 @@ test("referenční let lze projít a uloženou revizi zobrazit bez přepočtu", 
   await expect(page.locator(".event-table")).toContainText("Potvrzeno");
   const identification = page.locator(".metric-strip > div").first();
   await expect(identification).toContainText("Vit Prokop");
-  await expect(identification).toContainText("VentusC/17m");
   await expect(identification.locator("strong").filter({ hasText: "OK-7320" })).toBeVisible();
-  await expect(identification).toContainText("Soutěžní znak PD");
+  await expect(identification).toContainText("· PD · VentusC/17m");
   await expect(page.locator(".inspection-grid")).toContainText("510,081 km");
   await page.locator(".event-table").getByRole("button", { name: /^Cílová páska/ }).click();
   await expect(page.locator(".profile-readout")).toContainText("15:15:05.435 UTC");
   await page.locator(".event-table").getByRole("button", { name: /^Startovní páska/ }).click();
-  await expect(page.locator(".map-scale")).toHaveText(/1\s*:\s*50\s*000/);
+  await expect(page.locator(".map-scale")).toHaveText(/1\s*:\s*20\s*000/);
   await expect(page.getByRole("slider", { name: "Časová osa celého letu" }))
     .toHaveAttribute("aria-description", /Výřez 08:56:44–09:11:44 UTC/);
   await expect(page.locator(".profile-point")).toContainText("Interpolovaný průlet");

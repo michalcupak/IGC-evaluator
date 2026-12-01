@@ -132,7 +132,7 @@ test("přehled výkonů propojuje fixy s barogramem a obnovuje volby z JSON", as
   await expect(details).toContainText("Původní tlakové výšky");
   await details.getByRole("button", { name: /Dolní bod převýšení/ }).click();
   await expect(page.locator(".profile-panel")).toContainText("Přiblížený úsek");
-  await expect(page.locator(".map-scale")).toHaveText(/1\s*:\s*50\s*000/);
+  await expect(page.locator(".map-scale")).toHaveText(/1\s*:\s*20\s*000/);
   await expect(page.locator(".profile-point")).toContainText("Zaznamenaný fix");
 
   const downloading = page.waitForEvent("download");
@@ -272,10 +272,10 @@ test("důkaz zvolené polohy ve stejné sekundě přiblíží mapu k otočnému 
     await goal.getByRole("button", { name: "Diamant na cíl", exact: true }).click();
 
     const scale = page.locator(".map-scale");
-    await expect(scale).not.toHaveText(/1\s*:\s*50\s*000/);
+    await expect(scale).not.toHaveText(/1\s*:\s*20\s*000/);
     await page.getByRole("button", { name: /^OB 2 · BOD2 · .*08:03:00 UTC .*fix #10$/ }).click();
     await expect(page.locator(".profile-readout")).toContainText("08:03:00 UTC");
-    await expect(scale).toHaveText(/1\s*:\s*50\s*000/);
+    await expect(scale).toHaveText(/1\s*:\s*20\s*000/);
   }
 });
 

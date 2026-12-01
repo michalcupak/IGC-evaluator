@@ -19,7 +19,7 @@ export function MarkEvent({ actions, disabled }: { actions: readonly EventAction
     if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
   }} onKeyDown={(event) => {
     if (event.key === "Escape" && open) { event.stopPropagation(); close(); }
-    if (open && !event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey &&
+    if (open && !event.ctrlKey && !event.altKey && !event.metaKey &&
       (event.key === "ArrowLeft" || event.key === "ArrowRight")) toggle.current?.focus({ preventScroll: true });
   }}>
     <button type="button" className="button small" ref={toggle} aria-expanded={open} aria-controls={id}

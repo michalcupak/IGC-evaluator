@@ -14,6 +14,7 @@ import { eventNames, evidenceTime, FlightEvents, type EventCandidate, type FixEv
 import { eligibilityLabels, flightEventPoints } from "./flight-event-points.js";
 import { FlightMap } from "./flight-map.js";
 import { FlightProfile, FlightTimeline, fixFocus, type Focus, type ProfileEvent, type WindowRange } from "./flight-plots.js";
+import { clamp } from "./map-tiles.js";
 import { MarkEvent, type EventAction } from "./mark-event.js";
 import { PerformancePanel } from "./performance-panel.js";
 import type { FlightData } from "./flight-worker.js";
@@ -54,6 +55,7 @@ function displayFixTime(evidence: FixEvidence | null, fix: IgcFix | null | undef
 export interface MapLayers {
   readonly basemap: boolean;
   readonly terrainEnabled: boolean;
+  readonly waypointLabels: boolean;
 }
 
 export function FlightView({ flight, result, preview, previewPending, calibration, archived, busy, mapLayers, onMapLayers, onChange, onEvent }:
@@ -67,7 +69,7 @@ export function FlightView({ flight, result, preview, previewPending, calibratio
   const [evidence, setEvidence] = useState<FixEvidence | null>(null);
   const [eventsCollapsed, setEventsCollapsed] = useState(false);
   const [performanceMap, setPerformanceMap] = useState<{ revision: number; variant: DistanceVariant | null } | null>(null);
-  const { basemap, terrainEnabled } = mapLayers;
+  const { basemap, terrainEnabled, waypointLabels } = mapLayers;
   const [mapReset, setMapReset] = useState(0);
   const panel = useFullscreenPanel();
   const online = useOnline();
@@ -111,11 +113,15 @@ export function FlightView({ flight, result, preview, previewPending, calibratio
   }
 
   function navigateFixes(event: KeyboardEvent<HTMLElement>) {
-    if (busy || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey ||
+    if (busy || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey ||
       !(event.target instanceof Element) || event.target.closest("input:not([type=checkbox]), select, textarea, [contenteditable]")) return;
     if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
     event.preventDefault();
-    if (focus) selectFixAt(focus.fixIndex + (event.key === "ArrowLeft" ? -1 : 1));
+    if (!focus) return;
+    const step = event.shiftKey ? 10 : 1;
+    const offset = event.key === "ArrowLeft" ? -step : step;
+    const nextIndex = clamp(focus.fixIndex + offset, 0, flight.fixes.length - 1);
+    if (nextIndex !== focus.fixIndex) selectFixAt(nextIndex);
   }
 
   function selectEvidence(next: FixEvidence, mapLocation?: Coordinates, fromVariant = false) {
@@ -279,6 +285,8 @@ export function FlightView({ flight, result, preview, previewPending, calibratio
             onMapLayers({ ...mapLayers, basemap: event.target.checked })} /> Mapový podklad</label>
           <label><input type="checkbox" checked={terrainEnabled} onChange={(event) =>
             onMapLayers({ ...mapLayers, terrainEnabled: event.target.checked })} /> Terén</label>
+          <label><input type="checkbox" checked={waypointLabels} onChange={(event) =>
+            onMapLayers({ ...mapLayers, waypointLabels: event.target.checked })} /> Traťové body</label>
           <button className="button small" onClick={() => { setRange(null); setMapTarget(null); setPerformanceMap(null); setMapReset((key) => key + 1); }}>
             Celý let</button>
           <button className="button small" onClick={() => focus?.elapsed != null && showNearby(focus.elapsed, focus.coordinates)}
@@ -290,7 +298,8 @@ export function FlightView({ flight, result, preview, previewPending, calibratio
       <div className="flight-overview" data-events-collapsed={eventsCollapsed}>
         <div className="flight-charts">
           <div className="map-chart">
-            <FlightMap key={mapReset} {...{ flight, result, focus, basemap, online }} target={mapTarget} variant={activeVariant} onFix={selectFix} />
+            <FlightMap key={mapReset} {...{ flight, result, focus, basemap, waypointLabels, online }}
+              target={mapTarget} variant={activeVariant} onFix={selectFix} />
           </div>
           <div className="profile-panel">
             <header className="profile-point profile-heading">

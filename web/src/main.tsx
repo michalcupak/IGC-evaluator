@@ -84,7 +84,7 @@ class ArchiveErrorBoundary extends Component<{ children: ReactNode }, { failed: 
 
 function App() {
   const [view, setView] = useState<View>("flight");
-  const [mapLayers, setMapLayers] = useState<MapLayers>({ basemap: true, terrainEnabled: true });
+  const [mapLayers, setMapLayers] = useState<MapLayers>({ basemap: true, terrainEnabled: true, waypointLabels: true });
   const [session, setSession] = useState<Session | null>(null);
   const [records, setRecords] = useState<CalibrationRecord[]>([]);
   const [available, setAvailable] = useState<CalibrationRef | null>(null);

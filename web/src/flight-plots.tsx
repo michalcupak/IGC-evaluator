@@ -103,13 +103,10 @@ export function FlightTimeline({ timed, fixCount, range, focus, focusTime, onFix
         onKeyDown={(event) => {
           if (event.altKey || event.ctrlKey || event.metaKey) return;
           if (event.shiftKey) {
-            if (range && (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
-              moveWindow(range, (to - from) * (event.key === "ArrowLeft" ? -.1 : .1));
-            } else if (duration > minimumSpan && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
-              const span = clamp((to - from) * (event.key === "ArrowUp" ? .8 : 1 / .8), minimumSpan, duration);
-              const left = clamp((from + to - span) / 2, start, end - span);
-              showWindow(left, left + span);
-            } else return;
+            if (duration <= minimumSpan || (event.key !== "ArrowUp" && event.key !== "ArrowDown")) return;
+            const span = clamp((to - from) * (event.key === "ArrowUp" ? .8 : 1 / .8), minimumSpan, duration);
+            const left = clamp((from + to - span) / 2, start, end - span);
+            showWindow(left, left + span);
           } else if (event.key === "Home") onFix(0);
           else if (event.key === "End") onFix(fixCount - 1);
           else if (event.key === "ArrowUp") onFix(Math.min(index + 1, fixCount - 1));

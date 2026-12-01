@@ -19,7 +19,7 @@ const scaleSteps = [2_000_000, 1_000_000, 500_000, 200_000, 100_000, 50_000, 20_
   10_000, 5000, 2000, 1000, 500, 200, 100, 50, 20, 10, 5];
 const emptyRoute: readonly { coordinates: Coordinates; name: string }[] = [];
 const mapSectorRayM = 10_000;
-const nearbyMapScale = 50_000;
+const nearbyMapScale = 20_000;
 const scaleNumber = new Intl.NumberFormat("cs-CZ");
 
 function path(ctx: CanvasRenderingContext2D, points: readonly Point[], wrapJump: number) {
@@ -32,9 +32,9 @@ function path(ctx: CanvasRenderingContext2D, points: readonly Point[], wrapJump:
   }
 }
 
-export function FlightMap({ flight, result, target, focus, variant, basemap, online, onFix }:
+export function FlightMap({ flight, result, target, focus, variant, basemap, waypointLabels, online, onFix }:
   { flight: FlightData; result: EvaluationSnapshot; target: Coordinates | null; focus: Focus | null;
-    variant?: DistanceVariant | null; basemap: boolean; online: boolean; onFix: (fix: IgcFix) => void }) {
+    variant?: DistanceVariant | null; basemap: boolean; waypointLabels: boolean; online: boolean; onFix: (fix: IgcFix) => void }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const size = useCanvasSize(ref);
   const claim = result.claims[0];
@@ -133,10 +133,7 @@ export function FlightMap({ flight, result, target, focus, variant, basemap, onl
 
   function navigate(event: KeyboardEvent<HTMLDivElement>) {
     if (event.altKey || event.ctrlKey || event.metaKey) return;
-    const offsets: Record<string, Point> = { ArrowLeft: [60, 0], ArrowRight: [-60, 0], ArrowUp: [0, 60], ArrowDown: [0, -60] };
-    const shift = event.shiftKey ? offsets[event.key] : undefined;
-    if (shift) putCamera(moveCamera(camera, ...shift));
-    else if (event.key === "+" || event.key === "=") putCamera(zoomCamera(camera, 1));
+    if (event.key === "+" || event.key === "=") putCamera(zoomCamera(camera, 1));
     else if (event.key === "-") putCamera(zoomCamera(camera, -1));
     else return;
     event.preventDefault();
@@ -196,11 +193,12 @@ export function FlightMap({ flight, result, target, focus, variant, basemap, onl
     for (const [index, point] of route.entries()) {
       const [x, y] = at(shapes.line[index]!);
       if (x < 0 || x > w || y < 0 || y > h) continue;
-      const kind = index === 0 ? variant?.startKind === "release" ? "Vypnutí" : "VBT"
-        : index === route.length - 1 ? variant?.finishKind === "fix" ? "Cílový fix" : "KBT" : "OB " + index;
       const color = index === 0 ? colors.start : index === route.length - 1 ? colors.finish : colors.route;
       dot(ctx, [x, y], "#fff", 5);
       dot(ctx, [x, y], color, 3.6);
+      if (!waypointLabels) continue;
+      const kind = index === 0 ? variant?.startKind === "release" ? "Vypnutí" : "VBT"
+        : index === route.length - 1 ? variant?.finishKind === "fix" ? "Cílový fix" : "KBT" : "OB " + index;
       const full = point.name === kind ? kind : kind + " · " + point.name;
       const label = ctx.measureText(full).width < w / 2 - 20 ? full : kind;
       const width = ctx.measureText(label).width;
@@ -237,7 +235,7 @@ export function FlightMap({ flight, result, target, focus, variant, basemap, onl
         style={{ left: tile.left, top: tile.top, width: tile.size, height: tile.size }} />)}
     </div>}
     <canvas ref={ref} className={"track-map" + (dragging ? " dragging" : "")} role="img" tabIndex={0}
-      aria-label="Mapa letové stopy, deklarované trati a zón. Výběr fixu šipkami doleva a doprava, posun mapy se Shiftem."
+      aria-label="Mapa letové stopy, deklarované trati a zón. Šipky doleva a doprava vybírají fix. Se Shiftem posunou výběr o deset fixů."
       onPointerDown={(event) => {
         if (event.button !== 0 || drag.current) return;
         drag.current = { id: event.pointerId, x: event.clientX, y: event.clientY, camera, moved: false };
